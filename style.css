@@ -87,7 +87,7 @@ button:disabled { opacity: .35; cursor: not-allowed; }
 .metric[data-kind="cadence"] { --c: var(--amber); }
 .metric[data-kind="hr"] { --c: var(--magenta); }
 
-.m-head { display: flex; justify-content: space-between; align-items: baseline; }
+.m-head { display: flex; justify-content: space-between; align-items: baseline; min-height: 30px; }
 .m-label { font-family: var(--mono); font-size: 14px; letter-spacing: 3px; color: var(--c); }
 .m-ko { font-size: 14px; color: var(--soft); }
 
@@ -108,8 +108,21 @@ button:disabled { opacity: .35; cursor: not-allowed; }
 .metric.pulse b { animation: beat .35s ease-out; }
 @keyframes beat { 0% { transform: scale(1.06); } 100% { transform: scale(1); } }
 
-.device { margin-top: 20px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
-@media (max-width: 700px) { .device { grid-template-columns: 1fr; } }
+.wkg { display: flex; align-items: baseline; gap: 4px; }
+.wkg b { font-family: var(--mono); font-weight: 700; font-size: 24px; color: var(--c); font-variant-numeric: tabular-nums; text-shadow: 0 0 10px color-mix(in srgb, var(--c) 50%, transparent); }
+.wkg small { font-family: var(--mono); font-size: 11px; color: var(--soft); letter-spacing: 1px; }
+.m-label .m-ko { font-family: "Noto Sans KR", system-ui, sans-serif; letter-spacing: 0; margin-left: 6px; }
+
+.weight-input { display: flex; align-items: baseline; gap: 6px; }
+.weight-input input {
+  width: 100px; font: 700 18px var(--mono); color: var(--lime); background: transparent;
+  border: 0; border-bottom: 1px solid var(--line); padding: 2px 0; outline: none;
+}
+.weight-input input:focus { border-bottom-color: var(--lime); }
+.weight-input small { font-family: var(--mono); color: var(--soft); font-size: 13px; }
+
+.device { margin-top: 20px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+@media (max-width: 900px) { .device { grid-template-columns: repeat(2, 1fr); } }
 .device > div { background: var(--panel); border: 1px solid var(--line); padding: 12px 16px; display: flex; flex-direction: column; gap: 4px; }
 .label { font-family: var(--mono); font-size: 12px; letter-spacing: 2px; color: var(--soft); }
 

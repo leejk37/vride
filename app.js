@@ -61,8 +61,25 @@ function setMetric(key, value, digits = 0) {
   bar.style.width = Math.min(100, (value / BAR_MAX[key]) * 100) + '%';
 }
 
+// --- 체중 · W/kg ---
+const weightInput = $('weight');
+let lastPower = null;
+function getWeight() {
+  const w = parseFloat(weightInput.value);
+  return w >= 15 && w <= 150 ? w : null;
+}
+function updateWkg() {
+  const w = getWeight();
+  $('wkg').textContent = (w && lastPower != null) ? (lastPower / w).toFixed(2) : '--';
+}
+try { const saved = localStorage.getItem('vride.weight'); if (saved) weightInput.value = saved; } catch (e) {}
+weightInput.addEventListener('input', () => {
+  try { localStorage.setItem('vride.weight', weightInput.value); } catch (e) {}
+  updateWkg();
+});
+
 function showMetrics(d) {
-  if ('power' in d) setMetric('power', d.power);
+  if ('power' in d) { setMetric('power', d.power); lastPower = d.power; updateWkg(); }
   if ('speed' in d) setMetric('speed', d.speed, 1);
   if ('cadence' in d) setMetric('cadence', d.cadence);
   if ('hr' in d) {

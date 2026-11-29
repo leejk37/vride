@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Noto+Sans+KR:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=2">
+  <link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
   <div class="grid-bg" aria-hidden="true"></div>
@@ -32,7 +32,7 @@
 
   <main class="metrics">
     <article class="metric" data-kind="power">
-      <div class="m-head"><span class="m-label">POWER</span><span class="m-ko">파워</span></div>
+      <div class="m-head"><span class="m-label">POWER <span class="m-ko">파워</span></span><span class="wkg"><b id="wkg">--</b><small>W/kg</small></span></div>
       <div class="value"><b id="power">--</b><small>W</small></div>
       <div class="bar"><i id="powerBar"></i></div>
     </article>
@@ -57,6 +57,10 @@
     <div><span class="label">TRAINER</span><strong id="deviceName">-</strong></div>
     <div><span class="label">PROTOCOL</span><strong id="protocol">-</strong></div>
     <div><span class="label">HR SOURCE</span><strong id="hrSource">-</strong></div>
+    <div>
+      <label class="label" for="weight">RIDER WEIGHT · 체중</label>
+      <span class="weight-input"><input id="weight" type="number" inputmode="decimal" min="15" max="150" step="0.5" placeholder="예: 40"><small>kg</small></span>
+    </div>
   </section>
 
   <section class="log">
@@ -68,6 +72,6 @@
     <ol id="log"></ol>
   </section>
 
-  <script src="app.js?v=2"></script>
+  <script src="app.js?v=3"></script>
 </body>
 </html>
