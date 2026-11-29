@@ -1,31 +1,38 @@
-// vride 1단계: 스마트 트레이너 연결 테스트
-// FTMS(0x1826)를 우선 쓰고, 없으면 Cycling Power(0x1818)로 파워·케이던스만 읽는다.
+// vride 1단계: 스마트 트레이너 + 심박계 연결 테스트
+// 트레이너: FTMS(0x1826) 우선, 없으면 Cycling Power(0x1818)
+// 심박: 심박계(Heart Rate 0x180D) 따로 연결, 또는 트레이너가 FTMS로 보내 주는 심박
 
 const FTMS_SERVICE = 0x1826;
 const INDOOR_BIKE_DATA = 0x2ad2;
 const CPS_SERVICE = 0x1818;
 const CPS_MEASUREMENT = 0x2a63;
+const HR_SERVICE = 0x180d;
+const HR_MEASUREMENT = 0x2a37;
 
 const SERVICE_NAMES = {
   0x1826: 'Fitness Machine (FTMS)',
   0x1818: 'Cycling Power',
   0x1816: 'Cycling Speed & Cadence',
+  0x180d: 'Heart Rate',
   0x180a: 'Device Information',
   0x180f: 'Battery',
 };
 
+// 막대 그래프 최댓값
+const BAR_MAX = { power: 500, speed: 50, cadence: 130, hr: 200 };
+
 const $ = (id) => document.getElementById(id);
 const ui = {
   status: $('status'), statusText: $('statusText'), support: $('support'),
-  connectBtn: $('connectBtn'), disconnectBtn: $('disconnectBtn'),
-  deviceBox: $('deviceBox'), deviceName: $('deviceName'), protocol: $('protocol'), services: $('services'),
-  speed: $('speed'), power: $('power'), cadence: $('cadence'),
+  connectBtn: $('connectBtn'), hrBtn: $('hrBtn'), disconnectBtn: $('disconnectBtn'),
+  deviceName: $('deviceName'), protocol: $('protocol'), hrSource: $('hrSource'),
   log: $('log'), clearLog: $('clearLog'),
 };
 
-let device = null;
+let trainer = null;
+let hrDevice = null;
 let wakeLock = null;
-let lastCrank = null; // Cycling Power 케이던스 계산용
+let lastCrank = null;
 let packetCount = 0;
 
 function log(msg, isError = false) {
@@ -42,13 +49,38 @@ function setStatus(state, text) {
   ui.statusText.textContent = text;
 }
 
-function showMetrics({ speed, power, cadence }) {
-  if (speed !== undefined) ui.speed.textContent = speed === null ? '--' : speed.toFixed(1);
-  if (power !== undefined) ui.power.textContent = power === null ? '--' : Math.round(power);
-  if (cadence !== undefined) ui.cadence.textContent = cadence === null ? '--' : Math.round(cadence);
+function setMetric(key, value, digits = 0) {
+  const el = $(key);
+  const bar = $(key + 'Bar');
+  if (value === null || value === undefined || Number.isNaN(value)) {
+    el.textContent = '--';
+    bar.style.width = '0%';
+    return;
+  }
+  el.textContent = value.toFixed(digits);
+  bar.style.width = Math.min(100, (value / BAR_MAX[key]) * 100) + '%';
+}
+
+function showMetrics(d) {
+  if ('power' in d) setMetric('power', d.power);
+  if ('speed' in d) setMetric('speed', d.speed, 1);
+  if ('cadence' in d) setMetric('cadence', d.cadence);
+  if ('hr' in d) {
+    setMetric('hr', d.hr);
+    const card = document.querySelector('.metric[data-kind="hr"]');
+    card.classList.remove('pulse'); void card.offsetWidth; card.classList.add('pulse');
+  }
 }
 
 function hex(n) { return '0x' + n.toString(16).padStart(4, '0'); }
+function shortUuid(uuid) { return parseInt(uuid.slice(4, 8), 16); }
+
+function updateButtons() {
+  const anyConnected = (trainer && trainer.gatt.connected) || (hrDevice && hrDevice.gatt.connected);
+  ui.disconnectBtn.disabled = !anyConnected;
+  ui.connectBtn.disabled = !!(trainer && trainer.gatt.connected);
+  ui.hrBtn.classList.toggle('on', !!(hrDevice && hrDevice.gatt.connected));
+}
 
 // --- 브라우저 지원 확인 ---
 function checkSupport() {
@@ -59,6 +91,7 @@ function checkSupport() {
     ui.support.innerHTML = problems.join('<br>');
     ui.support.hidden = false;
     ui.connectBtn.disabled = true;
+    ui.hrBtn.disabled = true;
     log('지원 확인 실패: ' + problems.join(' / ').replace(/<[^>]+>/g, ''), true);
     return false;
   }
@@ -66,33 +99,36 @@ function checkSupport() {
   return true;
 }
 
-// --- FTMS Indoor Bike Data(0x2AD2) 해석 ---
+// --- FTMS Indoor Bike Data(0x2AD2) ---
 function parseIndoorBikeData(dv) {
   let i = 0;
   const flags = dv.getUint16(i, true); i += 2;
   const out = {};
-  if (!(flags & 0x0001)) { out.speed = dv.getUint16(i, true) / 100; i += 2; } // bit0=0 이면 순간 속도 있음
-  if (flags & 0x0002) { i += 2; }                                            // 평균 속도
-  if (flags & 0x0004) { out.cadence = dv.getUint16(i, true) / 2; i += 2; }  // 순간 케이던스 (0.5rpm 단위)
-  if (flags & 0x0008) { i += 2; }                                            // 평균 케이던스
-  if (flags & 0x0010) { i += 3; }                                            // 총 거리
-  if (flags & 0x0020) { i += 2; }                                            // 저항 단계
+  if (!(flags & 0x0001)) { out.speed = dv.getUint16(i, true) / 100; i += 2; } // bit0=0 → 순간 속도
+  if (flags & 0x0002) i += 2;                                                // 평균 속도
+  if (flags & 0x0004) { out.cadence = dv.getUint16(i, true) / 2; i += 2; }  // 순간 케이던스
+  if (flags & 0x0008) i += 2;                                                // 평균 케이던스
+  if (flags & 0x0010) i += 3;                                                // 총 거리
+  if (flags & 0x0020) i += 2;                                                // 저항 단계
   if (flags & 0x0040) { out.power = dv.getInt16(i, true); i += 2; }         // 순간 파워
+  if (flags & 0x0080) i += 2;                                                // 평균 파워
+  if (flags & 0x0100) i += 5;                                                // 소모 에너지
+  if (flags & 0x0200) { out.hr = dv.getUint8(i); i += 1; }                   // 심박(트레이너가 중계할 때)
   return out;
 }
 
-// --- Cycling Power Measurement(0x2A63) 해석 ---
+// --- Cycling Power Measurement(0x2A63) ---
 function parseCyclingPower(dv) {
   let i = 0;
   const flags = dv.getUint16(i, true); i += 2;
-  const out = { power: dv.getInt16(i, true), speed: null };
+  const out = { power: dv.getInt16(i, true) };
   i += 2;
-  if (flags & 0x0001) i += 1;      // 페달 파워 밸런스
-  if (flags & 0x0004) i += 2;      // 누적 토크
-  if (flags & 0x0010) i += 6;      // 바퀴 회전 데이터
-  if (flags & 0x0020) {            // 크랭크 회전 데이터 → 케이던스
+  if (flags & 0x0001) i += 1;
+  if (flags & 0x0004) i += 2;
+  if (flags & 0x0010) i += 6;
+  if (flags & 0x0020) {
     const revs = dv.getUint16(i, true);
-    const time = dv.getUint16(i + 2, true); // 1/1024초 단위
+    const time = dv.getUint16(i + 2, true);
     if (lastCrank) {
       const dRevs = (revs - lastCrank.revs + 65536) % 65536;
       const dTime = ((time - lastCrank.time + 65536) % 65536) / 1024;
@@ -104,17 +140,26 @@ function parseCyclingPower(dv) {
   return out;
 }
 
-function onData(kind, event) {
-  const dv = event.target.value;
+// --- Heart Rate Measurement(0x2A37) ---
+function parseHeartRate(dv) {
+  const flags = dv.getUint8(0);
+  return { hr: (flags & 0x01) ? dv.getUint16(1, true) : dv.getUint8(1) };
+}
+
+function onTrainerData(kind, event) {
   try {
-    const data = kind === 'ftms' ? parseIndoorBikeData(dv) : parseCyclingPower(dv);
+    const data = kind === 'ftms' ? parseIndoorBikeData(event.target.value) : parseCyclingPower(event.target.value);
+    // 심박계를 따로 연결했으면 트레이너 쪽 심박은 무시
+    if (hrDevice && hrDevice.gatt.connected) delete data.hr;
+    else if ('hr' in data) ui.hrSource.textContent = '트레이너(FTMS) 중계';
     showMetrics(data);
     packetCount++;
     if (packetCount <= 3 || packetCount % 30 === 0) {
       const parts = [];
-      if (data.speed != null) parts.push(`속도 ${data.speed.toFixed(1)}`);
       if (data.power != null) parts.push(`파워 ${data.power}W`);
+      if (data.speed != null) parts.push(`속도 ${data.speed.toFixed(1)}`);
       if (data.cadence != null) parts.push(`케이던스 ${Math.round(data.cadence)}`);
+      if (data.hr != null) parts.push(`심박 ${data.hr}`);
       log(`데이터 #${packetCount}: ${parts.join(', ') || '(값 없음)'}`);
     }
   } catch (e) {
@@ -124,89 +169,121 @@ function onData(kind, event) {
 
 async function keepScreenOn() {
   try {
-    if ('wakeLock' in navigator) {
+    if ('wakeLock' in navigator && !wakeLock) {
       wakeLock = await navigator.wakeLock.request('screen');
       log('화면 꺼짐 방지 켬');
     }
   } catch (e) { log('화면 꺼짐 방지 실패(무시해도 됨): ' + e.message); }
 }
 
-async function connect() {
-  setStatus('busy', '기기 선택 중…');
+function friendlyError(e) {
+  return e.name === 'NotFoundError'
+    ? '기기 선택을 취소했거나 기기를 찾지 못했습니다. 전원과 다른 앱(Zwift 등)의 연결을 확인하세요.'
+    : e.message;
+}
+
+// --- 트레이너 연결 ---
+async function connectTrainer() {
+  setStatus('busy', '트레이너 선택 중…');
   ui.connectBtn.disabled = true;
   try {
-    device = await navigator.bluetooth.requestDevice({
+    trainer = await navigator.bluetooth.requestDevice({
       filters: [{ services: [FTMS_SERVICE] }, { services: [CPS_SERVICE] }],
-      optionalServices: [FTMS_SERVICE, CPS_SERVICE, 0x1816, 0x180a, 0x180f],
+      optionalServices: [FTMS_SERVICE, CPS_SERVICE, 0x1816, HR_SERVICE, 0x180a, 0x180f],
     });
-    log(`선택한 기기: ${device.name || '(이름 없음)'}`);
-    device.addEventListener('gattserverdisconnected', onDisconnected);
+    log(`선택한 트레이너: ${trainer.name || '(이름 없음)'}`);
+    trainer.addEventListener('gattserverdisconnected', onTrainerDisconnected);
 
     setStatus('busy', '연결 중…');
-    const server = await device.gatt.connect();
+    const server = await trainer.gatt.connect();
     log('GATT 연결 성공');
 
     const services = await server.getPrimaryServices();
     const found = services.map((s) => {
-      const short = parseInt(s.uuid.slice(4, 8), 16);
-      return SERVICE_NAMES[short] ? `${SERVICE_NAMES[short]} (${hex(short)})` : s.uuid;
+      const id = shortUuid(s.uuid);
+      return SERVICE_NAMES[id] ? `${SERVICE_NAMES[id]} (${hex(id)})` : s.uuid;
     });
     log('찾은 서비스: ' + found.join(', '));
+    const has = (id) => services.some((s) => shortUuid(s.uuid) === id);
 
-    const has = (uuid) => services.some((s) => parseInt(s.uuid.slice(4, 8), 16) === uuid);
     let protocol;
     if (has(FTMS_SERVICE)) {
-      const svc = await server.getPrimaryService(FTMS_SERVICE);
-      const ch = await svc.getCharacteristic(INDOOR_BIKE_DATA);
-      ch.addEventListener('characteristicvaluechanged', (e) => onData('ftms', e));
+      const ch = await (await server.getPrimaryService(FTMS_SERVICE)).getCharacteristic(INDOOR_BIKE_DATA);
+      ch.addEventListener('characteristicvaluechanged', (e) => onTrainerData('ftms', e));
       await ch.startNotifications();
-      protocol = 'FTMS (속도·파워·케이던스, 저항 제어 가능)';
+      protocol = 'FTMS · 저항 제어 가능';
     } else if (has(CPS_SERVICE)) {
-      const svc = await server.getPrimaryService(CPS_SERVICE);
-      const ch = await svc.getCharacteristic(CPS_MEASUREMENT);
-      ch.addEventListener('characteristicvaluechanged', (e) => onData('cps', e));
+      const ch = await (await server.getPrimaryService(CPS_SERVICE)).getCharacteristic(CPS_MEASUREMENT);
+      ch.addEventListener('characteristicvaluechanged', (e) => onTrainerData('cps', e));
       await ch.startNotifications();
-      protocol = 'Cycling Power (파워·케이던스만, 저항 제어 불가)';
+      protocol = 'Cycling Power · 파워/케이던스만';
       showMetrics({ speed: null });
     } else {
       throw new Error('FTMS도 Cycling Power도 없는 기기입니다.');
     }
 
-    ui.deviceName.textContent = device.name || '(이름 없음)';
+    ui.deviceName.textContent = trainer.name || '(이름 없음)';
     ui.protocol.textContent = protocol;
-    ui.services.textContent = found.length + '개';
-    ui.deviceBox.hidden = false;
-    ui.disconnectBtn.disabled = false;
     setStatus('ok', '연결됨 · 페달을 돌려 보세요');
-    log('알림 수신 시작: ' + protocol);
+    log('트레이너 알림 수신 시작: ' + protocol);
     keepScreenOn();
   } catch (e) {
-    const msg = e.name === 'NotFoundError'
-      ? '기기 선택을 취소했거나 트레이너를 찾지 못했습니다. 트레이너 전원과 다른 앱(Zwift 등)의 연결을 확인하세요.'
-      : e.message;
-    log('연결 실패: ' + msg, true);
+    log('트레이너 연결 실패: ' + friendlyError(e), true);
     setStatus('error', '연결 실패');
-    ui.connectBtn.disabled = false;
-    if (device && device.gatt.connected) device.gatt.disconnect();
+    if (trainer && trainer.gatt.connected) trainer.gatt.disconnect();
   }
+  updateButtons();
 }
 
-function onDisconnected() {
+function onTrainerDisconnected() {
   log('트레이너 연결이 끊어졌습니다.', true);
   setStatus('idle', '연결 안 됨');
-  ui.connectBtn.disabled = false;
-  ui.disconnectBtn.disabled = true;
-  showMetrics({ speed: null, power: null, cadence: null });
+  showMetrics({ power: null, speed: null, cadence: null });
+  if (!(hrDevice && hrDevice.gatt.connected)) showMetrics({ hr: null });
+  ui.deviceName.textContent = '-';
+  ui.protocol.textContent = '-';
   lastCrank = null;
+  updateButtons();
+}
+
+// --- 심박계 연결 ---
+async function connectHr() {
+  if (hrDevice && hrDevice.gatt.connected) { hrDevice.gatt.disconnect(); return; }
+  try {
+    hrDevice = await navigator.bluetooth.requestDevice({ filters: [{ services: [HR_SERVICE] }] });
+    log(`선택한 심박계: ${hrDevice.name || '(이름 없음)'}`);
+    hrDevice.addEventListener('gattserverdisconnected', onHrDisconnected);
+    const server = await hrDevice.gatt.connect();
+    const ch = await (await server.getPrimaryService(HR_SERVICE)).getCharacteristic(HR_MEASUREMENT);
+    ch.addEventListener('characteristicvaluechanged', (e) => showMetrics(parseHeartRate(e.target.value)));
+    await ch.startNotifications();
+    ui.hrSource.textContent = hrDevice.name || '심박계';
+    ui.hrBtn.textContent = '심박계 끊기';
+    log('심박 수신 시작');
+    keepScreenOn();
+  } catch (e) {
+    log('심박계 연결 실패: ' + friendlyError(e), true);
+  }
+  updateButtons();
+}
+
+function onHrDisconnected() {
+  log('심박계 연결이 끊어졌습니다.', true);
+  showMetrics({ hr: null });
+  ui.hrSource.textContent = '-';
+  ui.hrBtn.textContent = '심박계 연결';
+  updateButtons();
+}
+
+function disconnectAll() {
+  if (trainer && trainer.gatt.connected) trainer.gatt.disconnect();
+  if (hrDevice && hrDevice.gatt.connected) hrDevice.gatt.disconnect();
   if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
 }
 
-function disconnect() {
-  if (device && device.gatt.connected) device.gatt.disconnect();
-}
-
-ui.connectBtn.addEventListener('click', connect);
-ui.disconnectBtn.addEventListener('click', disconnect);
+ui.connectBtn.addEventListener('click', connectTrainer);
+ui.hrBtn.addEventListener('click', connectHr);
+ui.disconnectBtn.addEventListener('click', disconnectAll);
 ui.clearLog.addEventListener('click', () => { ui.log.innerHTML = ''; });
 
 checkSupport();

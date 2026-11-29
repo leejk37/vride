@@ -4,12 +4,17 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>vride · 트레이너 연결 테스트</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Noto+Sans+KR:wght@400;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <div class="grid-bg" aria-hidden="true"></div>
+
   <header class="top">
     <div>
-      <p class="eyebrow">vride · 1단계</p>
+      <p class="eyebrow">VRIDE // STAGE 01</p>
       <h1>트레이너 연결 테스트</h1>
     </div>
     <div class="status" id="status" data-state="idle">
@@ -21,33 +26,42 @@
 
   <section class="controls">
     <button id="connectBtn" class="primary">트레이너 연결</button>
-    <button id="disconnectBtn" class="secondary" disabled>연결 끊기</button>
-  </section>
-
-  <section class="device" id="deviceBox" hidden>
-    <div><span class="label">기기 이름</span><strong id="deviceName">-</strong></div>
-    <div><span class="label">연결 방식</span><strong id="protocol">-</strong></div>
-    <div><span class="label">찾은 서비스</span><strong id="services">-</strong></div>
+    <button id="hrBtn" class="secondary">심박계 연결</button>
+    <button id="disconnectBtn" class="secondary" disabled>모두 끊기</button>
   </section>
 
   <main class="metrics">
-    <article class="metric big">
-      <span class="label">속도</span>
-      <span class="value"><b id="speed">--</b><small>km/h</small></span>
+    <article class="metric" data-kind="power">
+      <div class="m-head"><span class="m-label">POWER</span><span class="m-ko">파워</span></div>
+      <div class="value"><b id="power">--</b><small>W</small></div>
+      <div class="bar"><i id="powerBar"></i></div>
     </article>
-    <article class="metric">
-      <span class="label">파워</span>
-      <span class="value"><b id="power">--</b><small>W</small></span>
+    <article class="metric" data-kind="speed">
+      <div class="m-head"><span class="m-label">SPEED</span><span class="m-ko">속도</span></div>
+      <div class="value"><b id="speed">--</b><small>km/h</small></div>
+      <div class="bar"><i id="speedBar"></i></div>
     </article>
-    <article class="metric">
-      <span class="label">케이던스</span>
-      <span class="value"><b id="cadence">--</b><small>rpm</small></span>
+    <article class="metric" data-kind="cadence">
+      <div class="m-head"><span class="m-label">CADENCE</span><span class="m-ko">케이던스</span></div>
+      <div class="value"><b id="cadence">--</b><small>rpm</small></div>
+      <div class="bar"><i id="cadenceBar"></i></div>
+    </article>
+    <article class="metric" data-kind="hr">
+      <div class="m-head"><span class="m-label">HEART</span><span class="m-ko">심박</span></div>
+      <div class="value"><b id="hr">--</b><small>bpm</small></div>
+      <div class="bar"><i id="hrBar"></i></div>
     </article>
   </main>
 
+  <section class="device" id="deviceBox">
+    <div><span class="label">TRAINER</span><strong id="deviceName">-</strong></div>
+    <div><span class="label">PROTOCOL</span><strong id="protocol">-</strong></div>
+    <div><span class="label">HR SOURCE</span><strong id="hrSource">-</strong></div>
+  </section>
+
   <section class="log">
     <div class="log-head">
-      <h2>통신 기록</h2>
+      <h2>SYSTEM LOG</h2>
       <button id="clearLog" class="link">지우기</button>
     </div>
     <p class="hint">문제가 생기면 이 기록을 캡처해서 Claude에게 보여 주세요.</p>
