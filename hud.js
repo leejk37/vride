@@ -3,8 +3,9 @@
 const HUD = (() => {
   const $ = (id) => document.getElementById(id);
   const NS = 'http://www.w3.org/2000/svg';
-  const MAP_W = 300, MAP_H = 170, PRO_W = 300, PRO_H = 56;
-  let T = null, L = 1, project = null;
+  const PRO_W = 300, PRO_H = 56;
+  const MAP_ZOOM = 17;             // 지도 확대 정도 (내 주변 약 300 m)
+  let T = null, L = 1, map = null, layers = [], doneLine = null, me = null, latlngs = [], gradeShown = 0;
 
   const svgEl = (tag, attrs) => {
     const el = document.createElementNS(NS, tag);
@@ -21,33 +22,38 @@ const HUD = (() => {
 
   // 출발 전에 한 번: 지도와 고도 그래프를 그림
   function setup(track, length, name) {
-    T = track; L = length || 1;
+    T = track; L = length || 1; gradeShown = 0;
     $('hName').textContent = name;
     $('hTotal').textContent = `${fmtDist(L)} ${distUnit(L)}`;
 
-    // 미니맵
-    const map = $('hMap');
-    map.innerHTML = '';
-    map.hidden = !(T && T.hasMap);
-    if (T && T.hasMap) {
+    // 미니맵: 실제 지도 위에 코스를 그리고 내 위치를 따라감 (Leaflet + OpenStreetMap)
+    const box = $('hMapBox');
+    box.hidden = !(T && T.hasMap);
+    if (T && T.hasMap && window.L) {
       const { lat, lon } = T.samples;
-      const lat0 = lat.reduce((a, b) => a + b, 0) / lat.length;
-      const k = Math.cos(lat0 * Math.PI / 180);
-      const xs = lon.map((v) => v * k), ys = lat.map((v) => -v);
-      const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
-      const pad = 14, sc = Math.min((MAP_W - pad * 2) / ((maxX - minX) || 1e-9), (MAP_H - pad * 2) / ((maxY - minY) || 1e-9));
-      const ox = (MAP_W - (maxX - minX) * sc) / 2, oy = (MAP_H - (maxY - minY) * sc) / 2;
-      project = (la, lo) => [ox + (lo * k - minX) * sc, oy + (-la - minY) * sc];
-      const pts = lat.map((la, i) => project(la, lon[i]).map((v) => v.toFixed(1)).join(',')).join(' ');
-      map.append(
-        svgEl('polyline', { points: pts, class: 'route-casing' }),
-        svgEl('polyline', { points: pts, class: 'route' }),
-        svgEl('polyline', { points: pts, class: 'route-done', id: 'hRouteDone', pathLength: 1000, 'stroke-dasharray': '1000 1000', 'stroke-dashoffset': 1000 }),
-      );
-      const [sx, sy] = project(lat[0], lon[0]);
-      const [ex, ey] = project(lat[lat.length - 1], lon[lon.length - 1]);
-      map.append(svgEl('circle', { cx: ex, cy: ey, r: 5, class: 'finish' }), svgEl('circle', { cx: sx, cy: sy, r: 4, class: 'start' }));
-      map.append(svgEl('circle', { cx: sx, cy: sy, r: 7, class: 'me', id: 'hMe' }));
+      latlngs = lat.map((la, i) => [la, lon[i]]);
+      if (!map) {
+        map = window.L.map('hMap', {
+          zoomControl: false, attributionControl: true, dragging: false, scrollWheelZoom: false,
+          doubleClickZoom: false, boxZoom: false, keyboard: false, touchZoom: false, fadeAnimation: false,
+        });
+        map.attributionControl.setPrefix(false);
+        window.L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+          subdomains: 'abcd', maxZoom: 19,
+          attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> © <a href="https://carto.com/attributions">CARTO</a>',
+        }).addTo(map);
+      }
+      layers.forEach((l) => l.remove());
+      const casing = window.L.polyline(latlngs, { color: '#000', weight: 9, opacity: 0.55, interactive: false });
+      const route = window.L.polyline(latlngs, { color: '#EAF2FF', weight: 5, opacity: 0.75, interactive: false });
+      doneLine = window.L.polyline([latlngs[0]], { color: '#B8FF3C', weight: 6, opacity: 1, interactive: false });
+      const start = window.L.circleMarker(latlngs[0], { radius: 5, color: '#05070D', weight: 2, fillColor: '#B8FF3C', fillOpacity: 1, interactive: false });
+      const finish = window.L.circleMarker(latlngs[latlngs.length - 1], { radius: 6, color: '#FF4D5E', weight: 3, fillColor: '#fff', fillOpacity: 1, interactive: false });
+      me = window.L.circleMarker(latlngs[0], { radius: 8, color: '#fff', weight: 3, fillColor: '#00E5FF', fillOpacity: 1, interactive: false, className: 'me-dot' });
+      layers = [casing, route, doneLine, start, finish, me];
+      layers.forEach((l) => l.addTo(map));
+      map.setView(latlngs[0], MAP_ZOOM, { animate: false });
+      setTimeout(() => { map.invalidateSize(); map.setView(latlngs[0], MAP_ZOOM, { animate: false }); }, 50);
     }
 
     // 고도 그래프 (경로 자료가 없으면 평평한 선)
@@ -80,8 +86,10 @@ const HUD = (() => {
     $('hTime').textContent = fmtTime(v.seconds);
 
     const left = Math.max(0, v.length - v.distance);
-    $('hGrade').textContent = `${v.grade >= 0 ? '' : '−'}${Math.abs(v.grade).toFixed(1)}`;
-    $('hGradeBox').dataset.level = v.grade >= 8 ? 'hard' : v.grade >= 4 ? 'mid' : v.grade <= -2 ? 'down' : 'flat';
+    gradeShown += (v.grade - gradeShown) * 0.25;           // 숫자가 깜빡이지 않게 천천히 따라감
+    const g = Math.abs(gradeShown) < 0.05 ? 0 : gradeShown;
+    $('hGrade').textContent = `${g < 0 ? '−' : ''}${Math.abs(g).toFixed(1)}`;
+    $('hGradeBox').dataset.level = g >= 7 ? 'hard' : g >= 3 ? 'mid' : g <= -2 ? 'down' : 'flat';
     $('hLeft').textContent = `${fmtDist(left)} ${distUnit(left)}`;
 
     const frac = Math.min(1, v.distance / L);
@@ -89,12 +97,13 @@ const HUD = (() => {
     $('hProDone').setAttribute('width', (frac * PRO_W).toFixed(1));
     $('hProMark').setAttribute('x1', (frac * PRO_W).toFixed(1));
     $('hProMark').setAttribute('x2', (frac * PRO_W).toFixed(1));
-    if (T && T.hasMap && project) {
+    if (T && T.hasMap && map) {
       const p = T.posAt(v.distance);
-      const [x, y] = project(p.lat, p.lon);
-      $('hMe').setAttribute('cx', x.toFixed(1));
-      $('hMe').setAttribute('cy', y.toFixed(1));
-      $('hRouteDone').setAttribute('stroke-dashoffset', (1000 * (1 - frac)).toFixed(1));
+      const here = [p.lat, p.lon];
+      me.setLatLng(here);
+      const idx = Math.min(latlngs.length, Math.floor(v.distance / L * (latlngs.length - 1)) + 1);
+      doneLine.setLatLngs(latlngs.slice(0, idx).concat([here]));
+      map.setView(here, MAP_ZOOM, { animate: false });
     }
   }
 

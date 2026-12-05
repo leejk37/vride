@@ -5,8 +5,10 @@
 //   Course.fromGrades(list, m)  [[거리m, 경사%], ...] → 고도, 경사 (지도 없음)
 
 const Course = (() => {
-  const STEP = 10;                 // 10 m마다 다시 표본을 만듦
-  const MAX_GRADE = 15;            // 경사는 ±15%까지만 (GPS 고도 튐 방지)
+  const STEP = 5;                  // 5 m마다 다시 표본을 만듦
+  const MAX_GRADE = 12;            // 경사는 ±12%까지만 (GPS 고도 튐 방지)
+  const SIGMA = 30;                // 고도 다듬기 폭(m): 클수록 매끈하지만 짧은 언덕이 묻힘
+  const SLOPE_WIN = 30;            // 경사는 앞뒤 30 m(합 60 m) 고도의 기울기로 계산
 
   function haversine(a, b) {
     const R = 6371000, rad = Math.PI / 180;
@@ -14,14 +16,38 @@ const Course = (() => {
     const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLon / 2) ** 2;
     return 2 * R * Math.asin(Math.sqrt(h));
   }
-  function smooth(arr, win) {
-    const half = Math.floor(win / 2), out = [];
-    for (let i = 0; i < arr.length; i++) {
+  // 튀는 값 없애기: 앞뒤 몇 개의 가운데값
+  function median(arr, win) {
+    const half = Math.floor(win / 2);
+    return arr.map((_, i) => {
+      const w = arr.slice(Math.max(0, i - half), i + half + 1).sort((a, b) => a - b);
+      return w[w.length >> 1];
+    });
+  }
+  // 부드럽게: 가우스 가중 평균 (sigma는 표본 개수 단위)
+  function gauss(arr, sigma) {
+    const half = Math.ceil(sigma * 3), wts = [];
+    for (let k = -half; k <= half; k++) wts.push(Math.exp(-(k * k) / (2 * sigma * sigma)));
+    return arr.map((_, i) => {
       let s = 0, n = 0;
-      for (let k = Math.max(0, i - half); k <= Math.min(arr.length - 1, i + half); k++) { s += arr[k]; n++; }
-      out.push(s / n);
-    }
-    return out;
+      for (let k = -half; k <= half; k++) {
+        const j = i + k;
+        if (j < 0 || j >= arr.length) continue;
+        s += arr[j] * wts[k + half]; n += wts[k + half];
+      }
+      return s / n;
+    });
+  }
+  // 앞뒤 구간 고도의 최소제곱 기울기(%) — 두 점 차이보다 덜 흔들림
+  function slopes(d, e, halfN) {
+    return d.map((_, i) => {
+      const a = Math.max(0, i - halfN), b = Math.min(d.length - 1, i + halfN);
+      let n = 0, sx = 0, sy = 0, sxx = 0, sxy = 0;
+      for (let j = a; j <= b; j++) { n++; sx += d[j]; sy += e[j]; sxx += d[j] * d[j]; sxy += d[j] * e[j]; }
+      const den = n * sxx - sx * sx;
+      const g = den > 0 ? (n * sxy - sx * sy) / den * 100 : 0;
+      return Math.max(-MAX_GRADE, Math.min(MAX_GRADE, g));
+    });
   }
   // 정렬된 xs에서 x 위치의 ys 값을 선형 보간
   function interp(xs, ys, x) {
@@ -45,14 +71,9 @@ const Course = (() => {
     for (let d = 0; d < length; d += STEP) sd.push(d);
     sd.push(length);
     let se = hasEle ? sd.map((d) => interp(ds, pts.map((p) => p.ele), d)) : sd.map(() => 0);
-    if (hasEle && opts.smooth !== false) se = smooth(smooth(se, 7), 7);   // 약 70 m 창으로 두 번 다듬기
-
-    // 경사: 앞뒤 20 m 고도 차이
-    const sg = opts.grades || sd.map((_, i) => {
-      const a = Math.max(0, i - 2), b = Math.min(sd.length - 1, i + 2);
-      const g = sd[b] > sd[a] ? (se[b] - se[a]) / (sd[b] - sd[a]) * 100 : 0;
-      return Math.max(-MAX_GRADE, Math.min(MAX_GRADE, g));
-    });
+    // GPS 고도는 몇 m씩 흔들리므로: 튀는 값 제거(약 45 m) → 가우스로 부드럽게(폭 SIGMA)
+    if (hasEle && opts.smooth !== false) se = gauss(median(se, 9), SIGMA / STEP);
+    const sg = opts.grades || slopes(sd, se, Math.round(SLOPE_WIN / STEP));
 
     let gain = 0;
     for (let i = 1; i < se.length; i++) gain += Math.max(0, se[i] - se[i - 1]);
