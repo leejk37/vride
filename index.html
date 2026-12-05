@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Noto+Sans+KR:wght@400;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css?v=4">
-  <link rel="stylesheet" href="ride.css?v=5">
+  <link rel="stylesheet" href="ride.css?v=7">
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
@@ -94,21 +94,45 @@
   <!-- 3. 라이딩 -->
   <section id="scrRide" class="screen">
     <video id="video" muted playsinline preload="auto"></video>
-    <div class="hud">
-      <div class="hud-tile" data-kind="speed"><b id="hSpeed">0.0</b><small>km/h</small><span>속도</span></div>
-      <div class="hud-tile" data-kind="power"><b id="hPower">0</b><small>W</small><span>파워 · <i id="hWkg">0.0</i> W/kg</span></div>
-      <div class="hud-tile" data-kind="cadence"><b id="hCad">--</b><small>rpm</small><span>케이던스</span></div>
-      <div class="hud-tile" data-kind="hr"><b id="hHr">--</b><small>bpm</small><span>심박</span></div>
-      <div class="hud-tile" data-kind="grade"><b id="hGrade">0.0</b><small>%</small><span>경사</span></div>
+    <div class="hud-shade" aria-hidden="true"></div>
+
+    <!-- 왼쪽 위: 파워 패널 -->
+    <div class="hud-power">
+      <div class="pw-main"><span class="ico">⚡</span><b id="hPower">0</b><small>W</small></div>
+      <div class="pw-sub">
+        <span class="cad"><b id="hCad">--</b><small>RPM</small></span>
+        <span class="hr"><b id="hHr">--</b><small>BPM</small></span>
+        <span class="wkg"><b id="hWkg">0.0</b><small>W/KG</small></span>
+      </div>
     </div>
+
+    <!-- 가운데 위: 주행 정보 -->
+    <div class="hud-main">
+      <div class="hm-row">
+        <span><b id="hSpeed">0</b><small>KM/H</small></span>
+        <span><b id="hDist">0</b><small id="hDistUnit">M</small></span>
+        <span><b id="hGain">0</b><small>M ▲</small></span>
+        <span><b id="hTime">0:00</b><small>⏱</small></span>
+      </div>
+      <div class="hm-name"><span id="hName"></span> 달리는 중</div>
+    </div>
+
+    <!-- 오른쪽 위: 미니맵과 고도 -->
+    <div class="hud-map">
+      <svg id="hMap" viewBox="0 0 300 170" preserveAspectRatio="xMidYMid meet"></svg>
+      <div class="map-pro">
+        <svg id="hProfile" viewBox="0 0 300 56" preserveAspectRatio="none"></svg>
+        <div id="hGradeBox" class="grade" data-level="flat"><b id="hGrade">0.0</b><small>%</small></div>
+      </div>
+      <div class="map-foot">
+        <span>남은 거리 <b id="hLeft">0 m</b></span>
+        <span class="soft"><span id="hEleRange"></span> · 전체 <span id="hTotal"></span></span>
+      </div>
+    </div>
+
     <div id="rideMsg"></div>
     <div class="hud-bottom">
-      <div class="row between">
-        <span id="hName"></span>
-        <span class="mono"><b id="hTime">0:00</b></span>
-        <span class="mono">남은 거리 <b id="hLeft">0</b> m</span>
-        <button id="btnStop" class="secondary">그만 타기</button>
-      </div>
+      <button id="btnStop" class="secondary stop">그만 타기</button>
       <div id="simRide" class="row sim-ride" hidden>
         <span class="sim-badge">SIM</span>
         <button id="simDown" class="secondary">−20 W</button>
@@ -138,6 +162,9 @@
 
   <script src="config.js?v=6"></script>
   <script src="ble.js?v=4"></script>
-  <script src="ride.js?v=6"></script>
+  <script src="gpmf.js?v=1"></script>
+  <script src="course.js?v=1"></script>
+  <script src="hud.js?v=1"></script>
+  <script src="ride.js?v=7"></script>
 </body>
 </html>

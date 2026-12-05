@@ -7,7 +7,8 @@ const $ = (id) => document.getElementById(id);
 const S = {
   token: null, tokenExp: 0, tokenWaiters: [],
   device: null, students: [], courses: [], physics: null,
-  student: null, body: null, course: null, profile: [], videoUrl: null, localVideo: null,
+  student: null, body: null, course: null, videoUrl: null, localVideo: null,
+  gpsTrack: null, jsonTrack: null, extracting: false,
   ride: null, timer: null, wake: null,
   sim: false, simPower: 120,          // 시뮬레이션 모드: 트레이너 대신 화면에서 파워를 정함
 };
@@ -184,36 +185,48 @@ $('selStudent').onchange = async () => {
 function clearStudent() { S.student = null; S.body = null; $('studentMsg').textContent = ''; checkReady(); }
 
 // ═════════ 코스와 영상 ═════════
+// 코스 자료 우선순위: 이 PC에서 고른 고프로 영상의 GPS > 코스 시트의 경사자료URL > 시트의 거리만(평지)
 
 function fillCourses() {
-  opt($('selCourse'), S.courses.map((c) => [c.id, `${c.name} (${c.distance} m)`]), '코스 고르기');
+  opt($('selCourse'), S.courses.map((c) => [c.id, c.distance ? `${c.name} (${fmtDist(c.distance)})` : c.name]), '코스 고르기');
   if (S.courses.length === 1) { $('selCourse').value = S.courses[0].id; loadCourse(); }
 }
 $('selCourse').onchange = loadCourse;
 async function loadCourse() {
   S.course = S.courses.find((c) => c.id === $('selCourse').value) || null;
-  S.profile = [];
-  $('courseMsg').textContent = '';
-  if (!S.course) return checkReady();
-  if (!S.course.distance) $('courseMsg').innerHTML = '<span class="bad">코스 시트에 거리(m)를 입력해 주세요.</span>';
+  S.jsonTrack = null;
   pickVideo();
-  if (S.course.gradeUrl) {
+  if (S.course && S.course.gradeUrl) {
     try {
-      S.profile = await (await fetch(S.course.gradeUrl)).json();   // [[거리m, 경사%], ...]
-      log(`경사 자료 ${S.profile.length}개 구간을 불러왔습니다.`);
+      S.jsonTrack = Course.fromJson(await (await fetch(S.course.gradeUrl)).json(), S.course.distance);
+      if (S.jsonTrack) log(`코스 자료를 불러왔습니다: ${fmtDist(S.jsonTrack.length)}${S.jsonTrack.hasMap ? ' · 지도 있음' : ''}`);
     } catch (e) {
-      $('courseMsg').textContent = '경사 자료를 불러오지 못해 평지로 달립니다.';
-      log('경사 자료 불러오기 실패: ' + e.message, true);
+      log('코스 자료(경사자료URL) 불러오기 실패: ' + e.message, true);
     }
   }
+  showCourseInfo();
   checkReady();
 }
-$('videoFile').onchange = () => {
+$('videoFile').onchange = async () => {
   const f = $('videoFile').files[0];
   if (!f) return;
   if (S.localVideo) URL.revokeObjectURL(S.localVideo.url);
   S.localVideo = { url: URL.createObjectURL(f), name: f.name };
+  S.gpsTrack = null;
   pickVideo();
+  // 고프로 영상이면 GPS를 읽어 코스(지도·고도·경사·영상 시간)를 만듦
+  S.extracting = true; checkReady();
+  $('courseMsg').textContent = '영상의 GPS를 읽는 중… 0%';
+  try {
+    const r = await GPMF.extract(f, (p) => { $('courseMsg').textContent = `영상의 GPS를 읽는 중… ${Math.round(p * 100)}%`; });
+    S.gpsTrack = r.points.length >= 10 ? Course.fromGps(r.points) : null;
+    if (S.gpsTrack) log(`영상 GPS(${r.format}) ${r.points.length}개 점 → ${fmtDist(S.gpsTrack.length)}, 오르막 ${Math.round(S.gpsTrack.gain)} m`);
+    else log(r.format ? '영상에 GPS는 있지만 위치가 잡힌 구간이 거의 없습니다.' : '이 영상에는 GPS 정보가 없습니다.', !r.format);
+  } catch (e) {
+    log('영상 GPS 읽기 실패: ' + e.message, true);
+  }
+  S.extracting = false;
+  showCourseInfo();
   checkReady();
 };
 // 이 PC에서 고른 영상 파일이 있으면 그것을, 없으면 코스 시트의 영상URL을 씀
@@ -229,15 +242,26 @@ function pickVideo() {
     $('videoName').textContent = '';
   }
 }
-function gradeAt(d) {
-  let g = 0;
-  for (const [dist, grade] of S.profile) { if (dist <= d) g = grade; else break; }
-  return g;
+function track() { return (S.localVideo && S.gpsTrack) || S.jsonTrack || null; }
+function courseLen() { const t = track(); return t ? t.length : (S.course && S.course.distance) || 0; }
+function gradeAt(d) { const t = track(); return t ? t.gradeAt(d) : 0; }
+function showCourseInfo() {
+  const t = track(), msg = $('courseMsg');
+  if (!S.course) { msg.textContent = ''; return; }
+  if (t) {
+    const src = t === S.gpsTrack ? '영상 GPS' : '코스 자료';
+    msg.innerHTML = `<span class="ok">${src}: ${fmtDist(t.length)} · 오르막 ${Math.round(t.gain)} m · 가장 가파른 곳 ${t.maxGrade.toFixed(1)}%</span>` +
+      (t.hasTime ? ' · 영상을 GPS 시간에 맞춰 재생' : '');
+  } else if (S.course.distance) {
+    msg.textContent = `경로 정보가 없어 평지 ${fmtDist(S.course.distance)}로 달립니다.`;
+  } else {
+    msg.innerHTML = '<span class="bad">고프로 영상(GPS 포함)을 고르거나, 코스 시트에 거리(m)를 입력해 주세요.</span>';
+  }
 }
 
 function checkReady() {
   const trainerOk = S.sim || BLE.trainerOn();
-  $('btnStart').disabled = !(trainerOk && S.course && S.course.distance && S.videoUrl && S.student && S.body);
+  $('btnStart').disabled = !(trainerOk && S.course && courseLen() > 0 && S.videoUrl && !S.extracting && S.student && S.body);
 }
 
 // ═════════ 라이딩 ═════════
@@ -257,19 +281,21 @@ async function startRide() {
     return;
   }
 
+  const t = track();
   S.ride = {
-    rideId: `${S.device.no}-${Date.now()}`, startedAt: Date.now(),
-    seconds: 0, distance: 0, v: 0, sumPower: 0, sumCad: 0, cadN: 0, sumHr: 0, hrN: 0,
+    rideId: `${S.device.no}-${Date.now()}`, startedAt: Date.now(), track: t, length: courseLen(),
+    seconds: 0, distance: 0, v: 0, gain: 0, sumPower: 0, sumCad: 0, cadN: 0, sumHr: 0, hrN: 0,
     grade: 0, gradeSentAt: 0, done: false,
   };
-  $('hName').textContent = `${S.student.grade}-${S.student.cls} ${S.student.name}`;
+  HUD.setup(t, S.ride.length, `${S.student.grade}-${S.student.cls} ${S.student.name}`);
   $('simRide').hidden = !S.sim;
   setSimPower(S.simPower);
   show('scrRide');
   document.documentElement.requestFullscreen().catch(() => {});
   try { S.wake = await navigator.wakeLock.request('screen'); } catch (e) {}
-  video.currentTime = 0; video.pause();
-  log(`출발: ${S.student.grade}-${S.student.cls} ${S.student.num}번, 코스 ${S.course.id}`);
+  video.currentTime = t && t.hasTime ? t.timeAt(0) : 0;
+  video.pause();
+  log(`출발: ${S.student.grade}-${S.student.cls} ${S.student.num}번, 코스 ${S.course.id} (${fmtDist(S.ride.length)})`);
   countdown(3);
 }
 function countdown(n) {
@@ -280,7 +306,7 @@ function countdown(n) {
   S.timer = setInterval(tick, 250);
 }
 
-// 0.25초마다: 파워 → 속도 → 거리 → 영상 위치
+// 0.25초마다: 파워 → 속도 → 거리 → 영상 위치 → HUD
 function tick() {
   const R = S.ride, P = S.physics, st = BLE.state, dt = 0.25, video = $('video');
   const fresh = S.sim || Date.now() - st.lastAt < 3000;
@@ -297,7 +323,9 @@ function tick() {
   R.v = Math.max(0, R.v + (power / Math.max(R.v, 1) - resist) / m * dt);
   if (power === 0 && R.v < 0.3 && gr >= 0) R.v = 0;
 
-  R.distance = Math.min(S.course.distance, R.distance + R.v * dt);
+  const before = R.distance;
+  R.distance = Math.min(R.length, R.distance + R.v * dt);
+  if (R.track) R.gain += Math.max(0, R.track.eleAt(R.distance) - R.track.eleAt(before));
   R.seconds += dt;
   R.sumPower += raw * dt;
   if (cad > 0) { R.sumCad += cad; R.cadN++; }
@@ -309,29 +337,38 @@ function tick() {
     if (!S.sim) BLE.sendGrade(gr * CONFIG.GRADE_SCALE);
   }
 
-  // 영상은 달린 거리에 맞춰 재생 (밀리면 조금 빠르게, 앞서면 조금 느리게)
-  const dur = video.duration || 1;
-  const refSpeed = S.course.distance / dur;               // 촬영할 때의 평균 속도
-  if (R.v < 0.2) video.pause();
-  else {
-    const rate = R.v / refSpeed + (R.distance / S.course.distance * dur - video.currentTime) * 0.5;
-    video.playbackRate = Math.min(4, Math.max(0.1, rate));
-    if (video.paused) video.play().catch(() => {});
-  }
+  syncVideo(video, R);
 
-  $('hSpeed').textContent = (R.v * 3.6).toFixed(1);
-  $('hPower').textContent = Math.round(power);
-  $('hWkg').textContent = (power / S.body.weight).toFixed(1);
-  $('hCad').textContent = cad == null ? '--' : Math.round(cad);
-  $('hHr').textContent = st.hr ? st.hr : '--';
-  $('hGrade').textContent = gr.toFixed(1);
-  $('hTime').textContent = fmtTime(R.seconds);
-  $('hLeft').textContent = Math.round(S.course.distance - R.distance);
-  $('hBar').style.width = (R.distance / S.course.distance * 100) + '%';
+  HUD.update({
+    power, wkg: power / S.body.weight, cad, hr: st.hr, speed: R.v * 3.6, grade: gr,
+    distance: R.distance, length: R.length, gain: R.gain, seconds: R.seconds,
+  });
   if (!fresh && R.seconds > 3) { $('rideMsg').className = 'small'; $('rideMsg').textContent = '페달을 돌려 주세요'; }
   else if ($('rideMsg').className === 'small') $('rideMsg').textContent = '';
 
-  if (R.distance >= S.course.distance) finishRide(true);
+  if (R.distance >= R.length) finishRide(true);
+}
+
+// 영상 위치를 달린 거리에 맞춤
+// GPS 시간이 있으면: 그 지점을 찍은 시각으로 (차가 멈춰 있던 장면은 건너뜀)
+// 없으면: 영상 전체를 거리에 고르게 나눔
+function syncVideo(video, R) {
+  const dur = video.duration || 1, t = R.track;
+  let target, filmSpeed;
+  if (t && t.hasTime) {
+    target = t.timeAt(R.distance);
+    const ahead = Math.min(R.length, R.distance + 20);
+    filmSpeed = ahead > R.distance ? (ahead - R.distance) / Math.max(0.05, t.timeAt(ahead) - target) : 10;
+  } else {
+    target = R.distance / R.length * dur;
+    filmSpeed = R.length / dur;
+  }
+  target = Math.min(dur, target);
+  if (R.v < 0.2) { video.pause(); return; }
+  if (Math.abs(target - video.currentTime) > 3) video.currentTime = target;   // 많이 어긋나면 바로 이동
+  const rate = R.v / filmSpeed + (target - video.currentTime) * 0.5;
+  video.playbackRate = Math.min(4, Math.max(0.1, rate));
+  if (video.paused) video.play().catch(() => {});
 }
 $('btnStop').onclick = () => { if (confirm('그만 탈까요? 지금까지 탄 기록이 저장됩니다.')) finishRide(false); };
 
@@ -360,7 +397,8 @@ async function finishRide(finished) {
     ['이름', `${S.student.grade}학년 ${S.student.cls}반 ${S.student.name}`],
     ['코스', S.course.name],
     ['시간', fmtTime(R.seconds)],
-    ['거리', `${Math.round(R.distance)} m`],
+    ['거리', fmtDist(R.distance)],
+    ...(R.track ? [['오르막', `${Math.round(R.gain)} m`]] : []),
     ['평균 속도', `${(R.seconds ? R.distance / R.seconds * 3.6 : 0).toFixed(1)} km/h`],
     ['평균 파워', `${Math.round(avgRaw * (S.sim ? 1 : S.device.factor))} W (${ride.wkg.toFixed(1)} W/kg)`],
   ].map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('');
@@ -412,4 +450,5 @@ async function retryPending() {
   setPending(left);
 }
 
+function fmtDist(m) { return m >= 1000 ? `${(m / 1000).toFixed(2)} km` : `${Math.round(m)} m`; }
 function fmtTime(s) { s = Math.floor(s); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }
