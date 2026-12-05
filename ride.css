@@ -24,7 +24,11 @@ select {
 select:focus { outline: 1px solid var(--cyan); }
 .file { padding: 12px 18px; border: 1px dashed var(--line); cursor: pointer; font-weight: 700; }
 .file input { display: none; }
-#testPower { width: 260px; accent-color: var(--lime); }
+.sim-range { width: 260px; accent-color: var(--lime); }
+.sim-badge { font-family: var(--mono); font-weight: 900; font-size: 13px; letter-spacing: 2px; color: #021018; background: var(--amber); padding: 4px 8px; }
+#btnSim.on { border-color: var(--amber); color: var(--amber); }
+.sim-ride { margin-top: 10px; }
+.sim-ride button { padding: 8px 14px; font-size: 15px; }
 
 button.big { display: block; width: 100%; margin-top: 22px; font-size: 26px; padding: 20px; letter-spacing: 2px; }
 

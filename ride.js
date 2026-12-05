@@ -1,7 +1,7 @@
 // vride 라이딩: 기기 계정 로그인 → 학생 선택 → 트레이너 연결 → 영상 주행 → 구글 시트 저장
 // 블루투스 연결은 ble.js, 서버는 gas/Code.gs (구글 앱스스크립트)
 
-const TEST_MODE = new URLSearchParams(location.search).has('test');   // 주소 끝에 ?test → 트레이너 없이 시험
+const TEST_MODE = new URLSearchParams(location.search).has('test');   // 주소 끝에 ?test → 처음부터 시뮬레이션 모드
 const $ = (id) => document.getElementById(id);
 
 const S = {
@@ -9,6 +9,7 @@ const S = {
   device: null, students: [], courses: [], physics: null,
   student: null, body: null, course: null, profile: [], videoUrl: null, localVideo: null,
   ride: null, timer: null, wake: null,
+  sim: false, simPower: 120,          // 시뮬레이션 모드: 트레이너 대신 화면에서 파워를 정함
 };
 
 function show(id) {
@@ -32,9 +33,9 @@ BLE.onLog(log);
 window.addEventListener('load', () => {
   const problems = [];
   if (!window.isSecureContext) problems.push('이 주소는 HTTPS가 아닙니다. 블루투스는 https:// 주소에서만 동작합니다.');
-  if (!navigator.bluetooth && !TEST_MODE) problems.push('이 브라우저는 블루투스 연결을 지원하지 않습니다. 윈도우 PC나 안드로이드의 <b>크롬</b> 또는 <b>엣지</b>로 열어 주세요.');
+  if (!navigator.bluetooth) problems.push('이 브라우저는 블루투스 연결을 지원하지 않습니다. 윈도우 PC나 안드로이드의 <b>크롬</b> 또는 <b>엣지</b>로 열어 주세요. 트레이너 없이 해 보려면 로그인한 뒤 <b>시뮬레이션</b>을 누르세요.');
   if (problems.length) { $('support').innerHTML = problems.join('<br>'); $('support').hidden = false; }
-  if (TEST_MODE) $('testPanel').hidden = false;
+  if (TEST_MODE) setSim(true);
 
   google.accounts.id.initialize({
     client_id: CONFIG.CLIENT_ID, callback: onCredential, auto_select: true, hd: CONFIG.DOMAIN,
@@ -117,14 +118,31 @@ BLE.onChange(() => {
 
 function setStatus(state, text) { $('status').dataset.state = state; $('statusText').textContent = text; }
 
-if (TEST_MODE) {
-  $('testPower').oninput = () => {
-    BLE.state.power = Number($('testPower').value);
-    BLE.state.cadence = BLE.state.power ? 80 : 0;
-    $('testPowerVal').textContent = BLE.state.power + ' W';
-  };
-  setInterval(() => { BLE.state.lastAt = Date.now(); }, 500);
+// ═════════ 시뮬레이션 모드 (트레이너 없이) ═════════
+
+$('btnSim').onclick = () => setSim(!S.sim);
+function setSim(on) {
+  S.sim = on;
+  $('simPanel').hidden = !on;
+  $('btnSim').classList.toggle('on', on);
+  $('btnSim').textContent = on ? '시뮬레이션 끄기' : '트레이너 없이 시뮬레이션';
+  log(on ? '시뮬레이션 모드 켬: 트레이너 대신 화면의 파워로 달립니다.' : '시뮬레이션 모드 끔');
+  checkReady();
 }
+function setSimPower(w) {
+  S.simPower = Math.max(0, Math.min(400, Math.round(w / 5) * 5));
+  for (const id of ['simPower', 'simPowerRide']) $(id).value = S.simPower;
+  for (const id of ['simPowerVal', 'simPowerRideVal']) $(id).textContent = S.simPower + ' W';
+}
+$('simPower').oninput = () => setSimPower(Number($('simPower').value));
+$('simPowerRide').oninput = () => setSimPower(Number($('simPowerRide').value));
+$('simDown').onclick = () => setSimPower(S.simPower - 20);
+$('simUp').onclick = () => setSimPower(S.simPower + 20);
+document.addEventListener('keydown', (e) => {
+  if (!S.sim || !$('scrRide').classList.contains('on')) return;
+  if (e.key === 'ArrowUp') { setSimPower(S.simPower + 10); e.preventDefault(); }
+  if (e.key === 'ArrowDown') { setSimPower(S.simPower - 10); e.preventDefault(); }
+});
 
 // ═════════ 학생 선택 ═════════
 
@@ -218,7 +236,7 @@ function gradeAt(d) {
 }
 
 function checkReady() {
-  const trainerOk = TEST_MODE || BLE.trainerOn();
+  const trainerOk = S.sim || BLE.trainerOn();
   $('btnStart').disabled = !(trainerOk && S.course && S.course.distance && S.videoUrl && S.student && S.body);
 }
 
@@ -245,6 +263,8 @@ async function startRide() {
     grade: 0, gradeSentAt: 0, done: false,
   };
   $('hName').textContent = `${S.student.grade}-${S.student.cls} ${S.student.name}`;
+  $('simRide').hidden = !S.sim;
+  setSimPower(S.simPower);
   show('scrRide');
   document.documentElement.requestFullscreen().catch(() => {});
   try { S.wake = await navigator.wakeLock.request('screen'); } catch (e) {}
@@ -263,10 +283,10 @@ function countdown(n) {
 // 0.25초마다: 파워 → 속도 → 거리 → 영상 위치
 function tick() {
   const R = S.ride, P = S.physics, st = BLE.state, dt = 0.25, video = $('video');
-  const fresh = Date.now() - st.lastAt < 3000;
-  const raw = fresh ? st.power : 0;
-  const power = raw * S.device.factor;                    // 기기별 파워 보정
-  const cad = fresh ? st.cadence : null;
+  const fresh = S.sim || Date.now() - st.lastAt < 3000;
+  const raw = S.sim ? S.simPower : (fresh ? st.power : 0);
+  const power = S.sim ? raw : raw * S.device.factor;      // 기기별 파워 보정 (시뮬레이션은 보정 없음)
+  const cad = S.sim ? (raw > 0 ? Math.round(70 + raw / 20) : 0) : (fresh ? st.cadence : null);
 
   // 물리 계산: 체중당 파워 그대로 반영 (몸무게+자전거, 구름저항, 경사, 공기저항)
   const m = S.body.weight + P.bikeKg;
@@ -286,7 +306,7 @@ function tick() {
   // 경사가 바뀌거나 2초가 지나면 트레이너로 보냄
   if (Math.abs(gr - R.grade) > 0.05 || Date.now() - R.gradeSentAt > 2000) {
     R.grade = gr; R.gradeSentAt = Date.now();
-    BLE.sendGrade(gr * CONFIG.GRADE_SCALE);
+    if (!S.sim) BLE.sendGrade(gr * CONFIG.GRADE_SCALE);
   }
 
   // 영상은 달린 거리에 맞춰 재생 (밀리면 조금 빠르게, 앞서면 조금 느리게)
@@ -323,13 +343,13 @@ async function finishRide(finished) {
   $('video').pause();
   if (S.wake) { S.wake.release().catch(() => {}); S.wake = null; }
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-  BLE.sendGrade(0);
+  if (!S.sim) BLE.sendGrade(0);
 
   const avgRaw = R.seconds ? R.sumPower / R.seconds : 0;
   const ride = {
     rideId: R.rideId, startedAt: R.startedAt, email: S.student.email, courseId: S.course.id,
     finished, seconds: R.seconds, distance: R.distance, avgRawPower: avgRaw,
-    wkg: avgRaw * S.device.factor / S.body.weight,
+    wkg: avgRaw * (S.sim ? 1 : S.device.factor) / S.body.weight,
     avgCadence: R.cadN ? R.sumCad / R.cadN : 0,
     avgHr: R.hrN ? R.sumHr / R.hrN : 0,
   };
@@ -342,10 +362,16 @@ async function finishRide(finished) {
     ['시간', fmtTime(R.seconds)],
     ['거리', `${Math.round(R.distance)} m`],
     ['평균 속도', `${(R.seconds ? R.distance / R.seconds * 3.6 : 0).toFixed(1)} km/h`],
-    ['평균 파워', `${Math.round(avgRaw * S.device.factor)} W (${ride.wkg.toFixed(1)} W/kg)`],
+    ['평균 파워', `${Math.round(avgRaw * (S.sim ? 1 : S.device.factor))} W (${ride.wkg.toFixed(1)} W/kg)`],
   ].map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('');
   show('scrResult');
 
+  if (S.sim) {
+    $('resTitle').textContent += ' (시뮬레이션)';
+    $('saveMsg').textContent = '시뮬레이션 주행이라 기록을 저장하지 않았어요.';
+    log('시뮬레이션 주행이라 저장하지 않음');
+    return;
+  }
   $('saveMsg').textContent = '기록 저장 중…';
   try {
     await api('saveRide', { ride });

@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Noto+Sans+KR:wght@400;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css?v=4">
-  <link rel="stylesheet" href="ride.css?v=4">
+  <link rel="stylesheet" href="ride.css?v=5">
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
@@ -46,12 +46,15 @@
       <div class="row">
         <button id="btnTrainer" class="primary">트레이너 연결</button>
         <button id="btnHr" class="secondary">심박계 연결</button>
+        <button id="btnSim" class="secondary">트레이너 없이 시뮬레이션</button>
         <span id="trainerInfo" class="soft"></span>
       </div>
-      <div id="testPanel" class="row" hidden>
-        <span class="soft">시험 모드 파워</span>
-        <input id="testPower" type="range" min="0" max="300" value="0">
-        <b id="testPowerVal" class="mono">0 W</b>
+      <div id="simPanel" class="row" hidden>
+        <span class="sim-badge">SIM</span>
+        <span class="soft">시뮬레이션 파워</span>
+        <input id="simPower" class="sim-range" type="range" min="0" max="400" step="5" value="120">
+        <b id="simPowerVal" class="mono">120 W</b>
+        <span class="soft">· 시뮬레이션 기록은 시트에 저장하지 않아요</span>
       </div>
     </div>
 
@@ -106,6 +109,14 @@
         <span class="mono">남은 거리 <b id="hLeft">0</b> m</span>
         <button id="btnStop" class="secondary">그만 타기</button>
       </div>
+      <div id="simRide" class="row sim-ride" hidden>
+        <span class="sim-badge">SIM</span>
+        <button id="simDown" class="secondary">−20 W</button>
+        <input id="simPowerRide" class="sim-range" type="range" min="0" max="400" step="5" value="120">
+        <button id="simUp" class="secondary">+20 W</button>
+        <b id="simPowerRideVal" class="mono">120 W</b>
+        <span class="soft">키보드 ↑ ↓ 로도 바꿀 수 있어요</span>
+      </div>
       <div class="bar progress"><i id="hBar"></i></div>
     </div>
   </section>
@@ -127,6 +138,6 @@
 
   <script src="config.js?v=6"></script>
   <script src="ble.js?v=4"></script>
-  <script src="ride.js?v=5"></script>
+  <script src="ride.js?v=6"></script>
 </body>
 </html>
