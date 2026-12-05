@@ -288,6 +288,9 @@ async function startRide() {
     grade: 0, gradeSentAt: 0, done: false,
   };
   HUD.setup(t, S.ride.length, `${S.student.grade}-${S.student.cls} ${S.student.name}`);
+  if (!S.avatarOn) { Avatar.mount($('avatar')); S.avatarOn = true; }
+  Avatar.setJersey(Number(S.student.grade));
+  Avatar.update({ cadence: 0, wkg: 0, moving: false });
   $('simRide').hidden = !S.sim;
   setSimPower(S.simPower);
   show('scrRide');
@@ -338,6 +341,8 @@ function tick() {
   }
 
   syncVideo(video, R);
+  // 아바타: 케이던스가 없는 기기는 달리는 동안 85 rpm으로 보이게
+  Avatar.update({ cadence: cad == null ? 85 : cad, wkg: power / S.body.weight, moving: R.v > 0.3 });
 
   HUD.update({
     power, wkg: power / S.body.weight, cad, hr: st.hr, speed: R.v * 3.6, grade: gr,
@@ -378,6 +383,7 @@ async function finishRide(finished) {
   R.done = true;
   clearInterval(S.timer);
   $('video').pause();
+  Avatar.update({ cadence: 0, wkg: 0, moving: false });
   if (S.wake) { S.wake.release().catch(() => {}); S.wake = null; }
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   if (!S.sim) BLE.sendGrade(0);
