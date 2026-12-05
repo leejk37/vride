@@ -1,0 +1,184 @@
+/**
+ * 가상라이딩 서버 (구글 앱스스크립트)
+ * - 「가상라이딩 데이터」 시트에서 [확장 프로그램] > [Apps Script]로 열어 이 파일 내용을 그대로 붙여 넣습니다.
+ * - 화면은 GitHub Pages(leejk37/vride)에 두고, 이 스크립트와는 doPost로만 주고받습니다.
+ * - 이 파일은 vride 저장소의 gas/Code.gs에서 관리합니다. 고치면 저장소에도 같이 반영하세요.
+ */
+
+// ▼ Google Cloud에서 만든 OAuth 클라이언트 ID (vride의 config.js CLIENT_ID와 같은 값)
+const CLIENT_ID = '여기에_클라이언트ID.apps.googleusercontent.com';
+
+const SHEET = {
+  STUDENT: '학생정보',
+  DEVICE: '기기설정',
+  COURSE: '코스',
+  RIDE: '라이딩기록',
+  CONFIG: '설정'
+};
+
+/* ───────── 요청 받기 ───────── */
+
+function doPost(e) {
+  let res;
+  try {
+    const req = JSON.parse(e.postData.contents);
+    const config = readConfig_();
+    const user = verifyToken_(req.idToken, config);   // 로그인 확인 (실패하면 오류)
+
+    switch (req.action) {
+      case 'init':          res = actionInit_(user, config); break;
+      case 'selectStudent': res = actionSelectStudent_(user, req.email); break;
+      case 'saveRide':      res = actionSaveRide_(user, req.ride); break;
+      default: throw new Error('알 수 없는 요청입니다: ' + req.action);
+    }
+    res.ok = true;
+  } catch (err) {
+    res = { ok: false, error: String(err.message || err) };
+  }
+  return ContentService.createTextOutput(JSON.stringify(res))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+// 주소를 브라우저에서 열었을 때 작동 여부만 알려 줍니다.
+function doGet() {
+  return ContentService.createTextOutput('가상라이딩 서버가 작동 중입니다.');
+}
+
+/* ───────── 로그인 확인 ───────── */
+
+function verifyToken_(idToken, config) {
+  if (!idToken) throw new Error('로그인이 필요합니다.');
+  const r = UrlFetchApp.fetch(
+    'https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(idToken),
+    { muteHttpExceptions: true });
+  if (r.getResponseCode() !== 200) throw new Error('TOKEN_EXPIRED');
+  const t = JSON.parse(r.getContentText());
+  if (t.aud !== CLIENT_ID) throw new Error('허용되지 않은 앱입니다.');
+  if (t.email_verified !== 'true' && t.email_verified !== true) throw new Error('확인되지 않은 계정입니다.');
+  if (t.hd !== config['허용도메인']) throw new Error(config['허용도메인'] + ' 계정으로 로그인해 주세요.');
+  return { email: String(t.email).toLowerCase() };
+}
+
+/* ───────── 동작 ───────── */
+
+// 기기 계정 로그인 직후: 기기 정보, 학생 명단(키·몸무게 제외), 코스, 계산 설정을 보냅니다.
+function actionInit_(user, config) {
+  const device = findDevice_(user.email);
+  if (!device) throw new Error('기기설정 시트에 등록되지 않은 계정입니다: ' + user.email);
+
+  const students = readTable_(SHEET.STUDENT)
+    .filter(s => s['사용(Y/N)'] === 'Y' && s['이메일'])
+    .map(s => ({
+      email: String(s['이메일']).toLowerCase(),
+      grade: s['학년'], cls: s['반'], num: s['번호'], name: s['이름']
+    }))
+    .sort((a, b) => a.grade - b.grade || a.cls - b.cls || a.num - b.num);
+
+  const courses = readTable_(SHEET.COURSE)
+    .filter(c => c['사용(Y/N)'] === 'Y' && c['코스ID'])
+    .map(c => ({
+      id: c['코스ID'], name: c['코스명'], distance: Number(c['거리(m)']) || 0,
+      videoUrl: c['영상URL'] || '', gradeUrl: c['경사자료URL'] || ''
+    }));
+
+  return {
+    device: device,
+    students: students,
+    courses: courses,
+    physics: {
+      bikeKg: Number(config['자전거무게(kg)']) || 10,
+      crr: Number(config['구름저항계수']) || 0.005,
+      rho: Number(config['공기밀도(kg/m³)']) || 1.2,
+      baseHeight: Number(config['기준키(cm)']) || 150,
+      baseCdA: Number(config['기준공기저항면적(m²)']) || 0.3
+    }
+  };
+}
+
+// 학생을 고른 순간, 그 학생 한 명의 키·몸무게만 보냅니다.
+function actionSelectStudent_(user, email) {
+  if (!findDevice_(user.email)) throw new Error('등록되지 않은 기기 계정입니다.');
+  const s = readTable_(SHEET.STUDENT)
+    .find(r => String(r['이메일']).toLowerCase() === String(email).toLowerCase() && r['사용(Y/N)'] === 'Y');
+  if (!s) throw new Error('학생 정보를 찾을 수 없습니다.');
+  const h = Number(s['키(cm)']), w = Number(s['몸무게(kg)']);
+  if (!h || !w) throw new Error('학생정보 시트에 키나 몸무게가 비어 있습니다. 선생님께 알려 주세요.');
+  return { height: h, weight: w };
+}
+
+// 라이딩 기록 저장 (보정 파워와 평균속도는 시트의 수식이 계산합니다)
+function actionSaveRide_(user, ride) {
+  const device = findDevice_(user.email);
+  if (!device) throw new Error('등록되지 않은 기기 계정입니다.');
+  const s = readTable_(SHEET.STUDENT)
+    .find(r => String(r['이메일']).toLowerCase() === String(ride.email).toLowerCase());
+  if (!s) throw new Error('학생 정보를 찾을 수 없습니다.');
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);   // 10대가 동시에 저장해도 행이 겹치지 않게 합니다.
+  try {
+    const sh = SpreadsheetApp.getActive().getSheetByName(SHEET.RIDE);
+    // 같은 기록이 두 번 저장되지 않게 기록ID를 확인합니다 (재전송 대비).
+    const last = sh.getLastRow();
+    if (last > 1) {
+      const ids = sh.getRange(2, 1, last - 1, 1).getValues().flat();
+      if (ids.indexOf(ride.rideId) !== -1) return { duplicated: true };
+    }
+    const row = last + 1;
+    // A~O열
+    sh.getRange(row, 1, 1, 15).setValues([[
+      ride.rideId, new Date(ride.startedAt), user.email, device.no, s['이메일'],
+      s['학년'], s['반'], s['번호'], s['이름'], ride.courseId,
+      ride.finished ? 'Y' : 'N', Math.round(ride.seconds), Math.round(ride.distance),
+      round1_(ride.avgRawPower), device.factor
+    ]]);
+    // Q~R열, T열 (P열과 S열은 머리글의 수식이 자동으로 채웁니다)
+    sh.getRange(row, 17, 1, 2).setValues([[round2_(ride.wkg), Math.round(ride.avgCadence || 0)]]);
+    sh.getRange(row, 20).setValue(Math.round(ride.avgHr || 0) || '');
+  } finally {
+    lock.releaseLock();
+  }
+  return { saved: true };
+}
+
+/* ───────── 시트 읽기 ───────── */
+
+function readTable_(name) {
+  const values = SpreadsheetApp.getActive().getSheetByName(name).getDataRange().getValues();
+  const head = values.shift();
+  return values.map(r => Object.fromEntries(head.map((h, i) => [h, r[i]])));
+}
+
+function readConfig_() {
+  const values = SpreadsheetApp.getActive().getSheetByName(SHEET.CONFIG).getDataRange().getValues();
+  const conf = {};
+  values.slice(1).forEach(r => { if (r[0]) conf[r[0]] = r[1]; });
+  return conf;
+}
+
+function findDevice_(email) {
+  const d = readTable_(SHEET.DEVICE)
+    .find(r => String(r['기기계정']).toLowerCase() === email);
+  if (!d) return null;
+  return {
+    account: email,
+    no: d['기기번호'],
+    type: d['구분'],
+    model: d['모델'],
+    factor: Number(d['파워보정계수']) || 1,
+    gradeControl: d['경사저항조절(Y/N)'] === 'Y'
+  };
+}
+
+function round1_(n) { return Math.round((Number(n) || 0) * 10) / 10; }
+function round2_(n) { return Math.round((Number(n) || 0) * 100) / 100; }
+
+/* ───────── 배포 전 시험 ───────── */
+// 편집기에서 이 함수를 선택해 [실행]하면 시트 읽기가 잘 되는지 로그로 확인할 수 있습니다.
+function 시험_시트읽기() {
+  const config = readConfig_();
+  Logger.log('설정: ' + JSON.stringify(config));
+  Logger.log('기기 수: ' + readTable_(SHEET.DEVICE).length);
+  Logger.log('학생 수: ' + readTable_(SHEET.STUDENT).length);
+  Logger.log('코스: ' + JSON.stringify(readTable_(SHEET.COURSE)));
+}
