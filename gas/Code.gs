@@ -6,7 +6,7 @@
  */
 
 // ▼ Google Cloud에서 만든 OAuth 클라이언트 ID (vride의 config.js CLIENT_ID와 같은 값)
-const CLIENT_ID = '여기에_클라이언트ID.apps.googleusercontent.com';
+const CLIENT_ID = '371854448038-fk0i4cgmh711dt5373c6d914d76dq6sb.apps.googleusercontent.com';
 
 const SHEET = {
   STUDENT: '학생정보',
