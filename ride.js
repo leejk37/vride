@@ -7,7 +7,7 @@ const $ = (id) => document.getElementById(id);
 const S = {
   token: null, tokenExp: 0, tokenWaiters: [],
   device: null, students: [], courses: [], physics: null,
-  student: null, body: null, course: null, profile: [], videoUrl: null,
+  student: null, body: null, course: null, profile: [], videoUrl: null, localVideo: null,
   ride: null, timer: null, wake: null,
 };
 
@@ -178,7 +178,7 @@ async function loadCourse() {
   $('courseMsg').textContent = '';
   if (!S.course) return checkReady();
   if (!S.course.distance) $('courseMsg').innerHTML = '<span class="bad">코스 시트에 거리(m)를 입력해 주세요.</span>';
-  if (S.course.videoUrl) S.videoUrl = S.course.videoUrl;
+  pickVideo();
   if (S.course.gradeUrl) {
     try {
       S.profile = await (await fetch(S.course.gradeUrl)).json();   // [[거리m, 경사%], ...]
@@ -193,10 +193,24 @@ async function loadCourse() {
 $('videoFile').onchange = () => {
   const f = $('videoFile').files[0];
   if (!f) return;
-  S.videoUrl = URL.createObjectURL(f);
-  $('videoName').textContent = f.name;
+  if (S.localVideo) URL.revokeObjectURL(S.localVideo.url);
+  S.localVideo = { url: URL.createObjectURL(f), name: f.name };
+  pickVideo();
   checkReady();
 };
+// 이 PC에서 고른 영상 파일이 있으면 그것을, 없으면 코스 시트의 영상URL을 씀
+function pickVideo() {
+  if (S.localVideo) {
+    S.videoUrl = S.localVideo.url;
+    $('videoName').textContent = S.localVideo.name;
+  } else if (S.course && S.course.videoUrl) {
+    S.videoUrl = S.course.videoUrl;
+    $('videoName').textContent = '코스에 등록된 영상';
+  } else {
+    S.videoUrl = null;
+    $('videoName').textContent = '';
+  }
+}
 function gradeAt(d) {
   let g = 0;
   for (const [dist, grade] of S.profile) { if (dist <= d) g = grade; else break; }
@@ -214,7 +228,16 @@ $('btnStart').onclick = startRide;
 async function startRide() {
   const video = $('video');
   video.src = S.videoUrl;
-  await new Promise((r) => { if (video.readyState >= 1) r(); else video.onloadedmetadata = r; });
+  const ok = await new Promise((r) => {
+    if (video.readyState >= 1) return r(true);
+    video.onloadedmetadata = () => r(true);
+    video.onerror = () => r(false);
+  });
+  if (!ok) {
+    log('영상을 열지 못했습니다: ' + S.videoUrl, true);
+    alert('영상을 열지 못했습니다. 영상 주소를 확인하거나, 이 컴퓨터의 영상 파일을 골라 주세요.');
+    return;
+  }
 
   S.ride = {
     rideId: `${S.device.no}-${Date.now()}`, startedAt: Date.now(),
