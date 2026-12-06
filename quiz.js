@@ -94,6 +94,14 @@ const Quiz = (() => {
   const spots = () => triggers.map((t) => ({ id: t.q.id, place: t.q.place, lat: t.q.lat, lng: t.q.lng, d: t.d }));
   const nextSpot = () => (next < triggers.length ? { place: triggers[next].q.place, d: triggers[next].d } : null);
 
-  return { prepare, check, close, spots, nextSpot, onAnswer: (fn) => { onAnswer = fn; },
+  // 미리보기: 주행 없이 카드 하나를 띄워 풀어 보기 (quiz-preview.html)
+  function preview(q, log) {
+    if (log) onLog = log;
+    if (!result) result = { score: 0, correct: 0, answers: [] };
+    close();
+    show(q);
+  }
+
+  return { prepare, check, close, spots, nextSpot, preview, onAnswer: (fn) => { onAnswer = fn; },
     result: () => result, count: () => triggers.length };
 })();

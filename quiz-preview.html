@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>vride · 마을 퀴즈 미리보기</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Noto+Sans+KR:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css?v=4">
+  <link rel="stylesheet" href="lib/leaflet/leaflet.css">
+  <link rel="stylesheet" href="ride.css?v=16">
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <style>
+    body { max-width: 1500px; }
+    .pv-grid { display: grid; grid-template-columns: 340px 1fr; gap: 18px; margin-top: 18px; }
+    .pv-list { display: grid; gap: 8px; align-content: start; }
+    .pv-item { text-align: left; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); color: var(--ink); cursor: pointer; font: 700 16px "Noto Sans KR", system-ui, sans-serif; }
+    .pv-item small { display: block; color: var(--soft); font-weight: 400; margin-top: 2px; }
+    .pv-item.on { border-color: #FFC93C; box-shadow: inset 3px 0 0 #FFC93C; }
+    .pv-item.ok { box-shadow: inset 3px 0 0 var(--lime); }
+    .pv-item.no { box-shadow: inset 3px 0 0 #9AA1AE; }
+    .pv-stage { position: relative; height: 560px; overflow: hidden; border: 1px solid var(--line);
+      background: linear-gradient(180deg, #6C8FB3 0%, #A9C3D9 42%, #59654E 43%, #3B4436 70%, #2B2F2A 100%); }
+    .pv-stage::after { content: ''; position: absolute; left: 50%; bottom: 0; width: 46%; height: 57%; transform: translateX(-50%);
+      background: linear-gradient(90deg, transparent 0 4%, #3A3D42 4% 96%, transparent 96%); clip-path: polygon(44% 0, 56% 0, 100% 100%, 0 100%); opacity: .9; }
+    .pv-stage .quiz-card { top: 50%; z-index: 2; }
+    .pv-stage .stage-note { position: absolute; right: 14px; bottom: 12px; color: rgba(255,255,255,.75); font-size: 13px; z-index: 1; }
+    #pvMap { height: 300px; margin-top: 18px; border: 1px solid var(--line); }
+    .pv-score { margin-top: 10px; font-size: 18px; }
+    .pv-score b { color: var(--lime); font-family: var(--mono); }
+    .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  </style>
+</head>
+<body>
+  <div class="grid-bg" aria-hidden="true"></div>
+  <header class="top">
+    <div>
+      <p class="eyebrow">VRIDE // QUIZ PREVIEW</p>
+      <h1>마을 퀴즈 미리보기</h1>
+    </div>
+  </header>
+
+  <div class="panel">
+    <p class="soft">시트 「마을퀴즈」 탭의 문제를 주행 화면과 같은 모양으로 풀어 볼 수 있어요. 미리보기에서 푼 답은 저장하지 않아요.</p>
+    <div class="row">
+      <div id="gsiButton"></div>
+      <button id="btnSample" class="secondary">로그인 없이 샘플 문제로 보기</button>
+      <span id="msg" class="soft"></span>
+    </div>
+  </div>
+
+  <div class="pv-grid" id="pvGrid" hidden>
+    <div>
+      <div class="pv-list" id="pvList"></div>
+      <div class="pv-score">점수 <b id="pvScore">0</b>점 · <span id="pvCount">0</span>문제 풀었어요</div>
+      <button id="btnReset" class="link">다시 풀기</button>
+    </div>
+    <div>
+      <div class="pv-stage" id="pvStage">
+        <div id="quizCard" class="quiz-card">
+          <div id="quizPlace" class="quiz-place"></div>
+          <div id="quizQ" class="quiz-q"></div>
+          <div id="quizChoices" class="quiz-choices"></div>
+          <div id="quizResult"></div>
+          <div class="quiz-timebar"><i id="quizTime"></i></div>
+        </div>
+        <span class="stage-note">주행 화면에서는 이 자리에 마을 영상이 나와요</span>
+      </div>
+      <div id="pvMap"></div>
+    </div>
+  </div>
+
+  <section class="log">
+    <div class="log-head"><h2>SYSTEM LOG</h2></div>
+    <ol id="log"></ol>
+  </section>
+
+  <script src="config.js?v=7"></script>
+  <script src="lib/leaflet/leaflet.js"></script>
+  <script src="course.js?v=2"></script>
+  <script src="quiz.js?v=3"></script>
+  <script>
+    // 시트에 넣어 둔 것과 같은 샘플 문제 (로그인 없이 볼 때). 위치는 학교 주소 근처 대략값
+    const SAMPLE = [
+      { id: 'Q01', place: '청평초등학교', lat: 37.7356, lng: 127.4231, radius: 150,
+        question: '우리 학교 가까이에 있는, 북한강을 막아 만든 댐의 이름은 무엇일까요?',
+        choices: ['소양강댐', '청평댐', '팔당댐', '의암댐'], answer: 2,
+        explain: '청평댐은 북한강을 막아 만든 댐이에요. 댐 위쪽에 생긴 큰 호수가 청평호예요.', points: 10 },
+      { id: 'Q02', place: '상면초등학교', lat: 37.7766, lng: 127.3523, radius: 150,
+        question: '상면초등학교에서 4km쯤 가면 있는, 5,000여 종의 식물을 볼 수 있는 수목원은 어디일까요?',
+        choices: ['국립수목원', '물향기수목원', '아침고요수목원', '벽초지수목원'], answer: 3,
+        explain: '아침고요수목원은 가평군 상면 축령산 자락에 있고, 5,000여 종의 식물이 자라요.', points: 10 },
+    ];
+    const $ = (id) => document.getElementById(id);
+    let quizzes = [], map = null, pins = {}, done = {}, score = 0, token = null;
+
+    function log(m, err) {
+      const li = document.createElement('li');
+      li.textContent = `[${new Date().toLocaleTimeString('ko-KR', { hour12: false })}] ${m}`;
+      if (err) li.className = 'err';
+      $('log').prepend(li);
+    }
+
+    window.addEventListener('load', () => {
+      google.accounts.id.initialize({ client_id: CONFIG.CLIENT_ID, callback: onCredential, hd: CONFIG.DOMAIN });
+      google.accounts.id.renderButton($('gsiButton'), { size: 'large', theme: 'filled_black', text: 'signin_with', locale: 'ko' });
+    });
+    $('btnSample').onclick = () => { log('샘플 문제 2개로 봅니다 (위치는 대략값)'); start(SAMPLE); };
+
+    async function onCredential(resp) {
+      token = resp.credential;
+      $('msg').textContent = '시트에서 문제를 불러오는 중…';
+      try {
+        const r = await fetch(CONFIG.GAS_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({ action: 'init', idToken: token }) });
+        const res = await r.json();
+        if (!res.ok) throw new Error(res.error);
+        if (!res.quizzes) throw new Error('서버가 아직 퀴즈를 보내지 않습니다. 앱스스크립트를 새 코드로 바꾸고 새 버전으로 배포했는지 확인해 주세요.');
+        $('msg').textContent = '';
+        log(`시트에서 마을 퀴즈 ${res.quizzes.length}문제를 불러왔습니다`);
+        start(res.quizzes);
+      } catch (e) {
+        $('msg').innerHTML = `<span class="bad">${e.message}</span>`;
+        log('불러오기 실패: ' + e.message, true);
+      }
+    }
+
+    function start(list) {
+      quizzes = list; done = {}; score = 0;
+      $('pvGrid').hidden = false;
+      $('pvList').innerHTML = list.map((q, i) =>
+        `<button class="pv-item" data-i="${i}">${q.id} · ${q.place}<small>${q.question}</small></button>`).join('') ||
+        '<p class="soft">사용(Y)인 문제가 없어요.</p>';
+      $('pvList').querySelectorAll('.pv-item').forEach((b) => { b.onclick = () => pick(Number(b.dataset.i)); });
+      drawMap();
+      updateScore();
+      if (list.length) pick(0);
+    }
+
+    function pick(i) {
+      const q = quizzes[i];
+      $('pvList').querySelectorAll('.pv-item').forEach((b) => b.classList.toggle('on', Number(b.dataset.i) === i));
+      if (map) map.setView([q.lat, q.lng], 15);
+      Quiz.preview(q, log);
+    }
+
+    Quiz.onAnswer((id, ok) => {
+      if (!(id in done)) { done[id] = ok; if (ok) score += (quizzes.find((q) => q.id === id) || {}).points || 0; }
+      const i = quizzes.findIndex((q) => q.id === id);
+      const item = $('pvList').querySelector(`[data-i="${i}"]`);
+      if (item) item.classList.add(ok ? 'ok' : 'no');
+      if (pins[id]) pins[id].setIcon(L.divIcon({ className: `quiz-pin ${ok ? 'ok' : 'no'}`, html: `<b>${ok ? '✓' : '✕'}</b>`, iconSize: [30, 30], iconAnchor: [15, 15] }));
+      updateScore();
+    });
+    function updateScore() { $('pvScore').textContent = score; $('pvCount').textContent = Object.keys(done).length; }
+    $('btnReset').onclick = () => start(quizzes);
+
+    // 퀴즈 장소와 반경을 지도에 표시
+    function drawMap() {
+      if (!map) {
+        map = L.map('pvMap', { scrollWheelZoom: false });
+        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19,
+          attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(map);
+      }
+      Object.values(pins).forEach((p) => p.remove());
+      pins = {};
+      const pts = [];
+      for (const q of quizzes) {
+        L.circle([q.lat, q.lng], { radius: q.radius, color: '#FFC93C', weight: 2, fillOpacity: 0.12 }).addTo(map);
+        pins[q.id] = L.marker([q.lat, q.lng], { icon: L.divIcon({ className: 'quiz-pin', html: '<b>?</b>', iconSize: [30, 30], iconAnchor: [15, 15] }) })
+          .bindTooltip(`${q.id} ${q.place} (반경 ${q.radius} m)`).addTo(map);
+        pts.push([q.lat, q.lng]);
+      }
+      if (pts.length) map.fitBounds(pts, { padding: [40, 40], maxZoom: 15 });
+    }
+  </script>
+</body>
+</html>
