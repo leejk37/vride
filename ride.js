@@ -390,6 +390,21 @@ function syncVideo(video, R) {
   video.playbackRate = Math.min(4, Math.max(0.1, rate));
   if (video.paused) video.play().catch(() => {});
 }
+// 퀴즈 위치 정하기: 주행 중 원하는 장면에서 키보드 P → 지금 위치(위도·경도)를 복사
+// 시트 「마을퀴즈」의 위도 칸에 붙여 넣으면 위도·경도 두 칸이 한 번에 채워짐 (탭으로 나눠 복사)
+document.addEventListener('keydown', async (e) => {
+  if (!(e.key === 'p' || e.key === 'P') || !S.ride || !S.ride.track || !S.ride.track.hasMap) return;
+  const p = S.ride.track.posAt(S.ride.distance);
+  const text = `${p.lat.toFixed(6)}\t${p.lon.toFixed(6)}`;
+  let copied = false;
+  try { await navigator.clipboard.writeText(text); copied = true; } catch (err) {}
+  const where = Places.at(S.ride.distance);
+  log(`퀴즈 위치: ${p.lat.toFixed(6)}, ${p.lon.toFixed(6)} (${(S.ride.distance / 1000).toFixed(2)} km${where ? ', ' + where : ''})${copied ? ' — 복사됨' : ''}`);
+  $('rideMsg').className = 'small';
+  $('rideMsg').textContent = copied ? '📍 지금 위치를 복사했어요 (시트 위도 칸에 붙여 넣기)' : `📍 ${p.lat.toFixed(6)}, ${p.lon.toFixed(6)}`;
+  setTimeout(() => { if ($('rideMsg').className === 'small') $('rideMsg').textContent = ''; }, 3000);
+});
+
 $('btnStop').onclick = () => { if (confirm('그만 탈까요? 지금까지 탄 기록이 저장됩니다.')) finishRide(false); };
 
 async function finishRide(finished) {
