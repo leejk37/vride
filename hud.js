@@ -4,8 +4,8 @@ const HUD = (() => {
   const $ = (id) => document.getElementById(id);
   const NS = 'http://www.w3.org/2000/svg';
   const PRO_W = 300, PRO_H = 56;
-  const MAP_ZOOM = 17;             // 지도 확대 정도 (내 주변 약 500 m)
-  let place = '', bannerTimer = null;
+  const MAP_ZOOM = 16;             // 지도 확대 정도 (내 주변 약 1 km, 앞쪽 퀴즈 지점이 보이게)
+  let place = '', bannerTimer = null, quizPins = {}, quizTicks = {};
   let T = null, L = 1, map = null, layers = [], doneLine = null, me = null, latlngs = [], gradeShown = 0;
 
   const svgEl = (tag, attrs) => {
@@ -83,6 +83,32 @@ const HUD = (() => {
     $('hEleRange').textContent = T && T.hasEle ? `${Math.round(eMin)}–${Math.round(eMax)} m` : '';
   }
 
+  // 퀴즈 지점: 지도에는 노란 「?」 핀, 고도 그래프에는 노란 표시. 풀고 나면 맞으면 초록 ✓, 틀리면 회색 ✕
+  function setQuizSpots(spots) {
+    Object.values(quizPins).forEach((m) => m.remove());
+    quizPins = {}; quizTicks = {};
+    $('hProfile').querySelectorAll('.quiz-tick').forEach((e) => e.remove());
+    for (const q of spots) {
+      if (map && window.L) {
+        quizPins[q.id] = window.L.marker([q.lat, q.lng], {
+          interactive: false, keyboard: false, zIndexOffset: 500,
+          icon: window.L.divIcon({ className: 'quiz-pin', html: '<b>?</b>', iconSize: [30, 30], iconAnchor: [15, 15] }),
+        }).addTo(map);
+      }
+      const x = (q.d / L) * PRO_W;
+      const tick = svgEl('g', { class: 'quiz-tick' });
+      tick.append(svgEl('line', { x1: x, x2: x, y1: 0, y2: PRO_H, class: 'quiz-tick-line' }),
+        svgEl('circle', { cx: x, cy: 7, r: 6, class: 'quiz-tick-dot' }));
+      $('hProfile').append(tick);
+      quizTicks[q.id] = tick;
+    }
+  }
+  function quizDone(id, ok) {
+    const pin = quizPins[id];
+    if (pin) pin.setIcon(window.L.divIcon({ className: `quiz-pin ${ok ? 'ok' : 'no'}`, html: `<b>${ok ? '✓' : '✕'}</b>`, iconSize: [30, 30], iconAnchor: [15, 15] }));
+    if (quizTicks[id]) quizTicks[id].classList.add(ok ? 'ok' : 'no');
+  }
+
   // 0.25초마다
   function update(v) {
     $('hPower').textContent = Math.round(v.power);
@@ -96,6 +122,10 @@ const HUD = (() => {
     $('hTime').textContent = fmtTime(v.seconds);
 
     const left = Math.max(0, v.length - v.distance);
+    // 다음 퀴즈까지 남은 거리
+    const nq = v.nextQuiz;
+    $('hNextQuiz').hidden = !nq;
+    if (nq) $('hNextQuizText').textContent = `${nq.place}까지 ${Math.max(0, (nq.d - v.distance) / 1000).toFixed(1)} km`;
     gradeShown += (v.grade - gradeShown) * 0.25;           // 숫자가 깜빡이지 않게 천천히 따라감
     const g = Math.abs(gradeShown) < 0.05 ? 0 : gradeShown;
     $('hGrade').textContent = `${g < 0 ? '−' : ''}${Math.abs(g).toFixed(1)}`;
@@ -131,5 +161,5 @@ const HUD = (() => {
     }
   }
 
-  return { setup, update };
+  return { setup, update, setQuizSpots, quizDone };
 })();

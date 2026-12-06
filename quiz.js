@@ -4,7 +4,7 @@
 const Quiz = (() => {
   const $ = (id) => document.getElementById(id);
   const SHOW_SEC = 20;               // 답하지 않으면 20초 뒤 닫힘
-  let triggers = [], next = 0, open = null, timer = null, result = null, onLog = () => {};
+  let triggers = [], next = 0, open = null, timer = null, result = null, onLog = () => {}, onAnswer = () => {};
 
   // 코스 위에서 각 퀴즈 장소에 처음 들어가는 지점(거리)을 미리 찾음
   function prepare(quizzes, track, log) {
@@ -74,6 +74,7 @@ const Quiz = (() => {
     $('quizResult').innerHTML = (ok ? `+${pts}점! 정답이에요.` : choice ? '아쉬워요!' : '시간이 지났어요.') +
       (q.explain ? `<small>${q.explain}</small>` : '');
     onLog(`퀴즈 ${q.id}: ${choice || '시간 초과'} → ${ok ? '정답' : '오답'}`);
+    onAnswer(q.id, ok);
     timer = setTimeout(() => close(), 5000);
   }
 
@@ -89,5 +90,10 @@ const Quiz = (() => {
     if (open && /^[1-4]$/.test(e.key)) { answer(Number(e.key)); e.preventDefault(); }
   });
 
-  return { prepare, check, close, result: () => result, count: () => triggers.length };
+  // 지도·고도 그래프에 표시할 퀴즈 지점, 다음 퀴즈까지 남은 거리
+  const spots = () => triggers.map((t) => ({ id: t.q.id, place: t.q.place, lat: t.q.lat, lng: t.q.lng, d: t.d }));
+  const nextSpot = () => (next < triggers.length ? { place: triggers[next].q.place, d: triggers[next].d } : null);
+
+  return { prepare, check, close, spots, nextSpot, onAnswer: (fn) => { onAnswer = fn; },
+    result: () => result, count: () => triggers.length };
 })();

@@ -290,6 +290,8 @@ async function startRide() {
   };
   HUD.setup(t, S.ride.length, `${S.student.grade}-${S.student.cls} ${S.student.name}`);
   Quiz.prepare(S.quizzes, t, log);
+  HUD.setQuizSpots(Quiz.spots());
+  Quiz.onAnswer((id, ok) => HUD.quizDone(id, ok));
   if (!S.avatarOn) { Avatar.mount($('avatar')); S.avatarOn = true; }
   Avatar.setJersey(Number(S.student.grade));
   Avatar.update({ cadence: 0, wkg: 0, moving: false });
@@ -349,7 +351,7 @@ function tick() {
 
   HUD.update({
     power, wkg: power / S.body.weight, cad, hr: st.hr, speed: R.v * 3.6, grade: gr,
-    distance: R.distance, length: R.length, gain: R.gain, seconds: R.seconds, place: Places.at(R.distance),
+    distance: R.distance, length: R.length, gain: R.gain, seconds: R.seconds, place: Places.at(R.distance), nextQuiz: Quiz.nextSpot(),
   });
   if (!fresh && R.seconds > 3) { $('rideMsg').className = 'small'; $('rideMsg').textContent = '페달을 돌려 주세요'; }
   else if ($('rideMsg').className === 'small') $('rideMsg').textContent = '';

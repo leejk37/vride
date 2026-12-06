@@ -102,6 +102,18 @@ body:has(#scrRide.on) { max-width: none; padding: 0; overflow: hidden; }
 .avatar-light { animation: blink 1s steps(1) infinite; }
 @keyframes blink { 50% { opacity: .15; } }
 
+/* 지도·고도 그래프의 퀴즈 지점 */
+.quiz-pin { display: grid; place-items: center; border-radius: 50%; background: #FFC93C; border: 3px solid #05070D; box-shadow: 0 0 0 2px #fff, 0 2px 8px rgba(0, 0, 0, .5); }
+.quiz-pin b { font: 900 17px var(--mono); color: #05070D; line-height: 1; }
+.quiz-pin.ok { background: var(--lime); }
+.quiz-pin.no { background: #9AA1AE; }
+#hProfile .quiz-tick-line { stroke: #FFC93C; stroke-width: 1.5; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
+#hProfile .quiz-tick-dot { fill: #FFC93C; stroke: #05070D; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+#hProfile .quiz-tick.ok .quiz-tick-dot { fill: var(--lime); }
+#hProfile .quiz-tick.no .quiz-tick-dot { fill: #9AA1AE; }
+.nextquiz-chip { position: absolute; left: 10px; bottom: 10px; z-index: 500; padding: 5px 12px; background: rgba(5, 7, 13, .82); color: var(--ink); font-size: 16px; font-weight: 700; border-left: 3px solid #FFC93C; }
+.nextquiz-chip b { display: inline-grid; place-items: center; width: 22px; height: 22px; margin-right: 4px; border-radius: 50%; background: #FFC93C; color: #05070D; font-family: var(--mono); }
+
 /* 마을 퀴즈 카드: 왼쪽 가운데 (아바타와 지도를 가리지 않게) */
 .quiz-card {
   position: absolute; left: 24px; top: 50%; width: min(520px, 36vw); padding: 18px 20px 14px;
