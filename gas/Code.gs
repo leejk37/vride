@@ -13,6 +13,8 @@ const SHEET = {
   DEVICE: '기기설정',
   COURSE: '코스',
   RIDE: '라이딩기록',
+  QUIZ: '마을퀴즈',
+  QUIZ_LOG: '퀴즈기록',
   CONFIG: '설정'
 };
 
@@ -85,6 +87,7 @@ function actionInit_(user, config) {
     device: device,
     students: students,
     courses: courses,
+    quizzes: readQuizzes_(),
     physics: {
       bikeKg: Number(config['자전거무게(kg)']) || 10,
       crr: Number(config['구름저항계수']) || 0.005,
@@ -135,10 +138,67 @@ function actionSaveRide_(user, ride) {
     // Q~R열, T열 (P열과 S열은 머리글의 수식이 자동으로 채웁니다)
     sh.getRange(row, 17, 1, 2).setValues([[round2_(ride.wkg), Math.round(ride.avgCadence || 0)]]);
     sh.getRange(row, 20).setValue(Math.round(ride.avgHr || 0) || '');
+    // U~V열: 마을 퀴즈 점수와 정답 수
+    const quiz = ride.quiz || { score: 0, correct: 0, answers: [] };
+    sh.getRange(row, 21, 1, 2).setValues([[quiz.score || 0, quiz.correct || 0]]);
+    // 퀴즈기록 탭: 문제마다 한 줄 (정답률 분석용)
+    if (quiz.answers && quiz.answers.length) {
+      const qs = SpreadsheetApp.getActive().getSheetByName(SHEET.QUIZ_LOG);
+      const now = new Date();
+      const rows = quiz.answers.map(a => [now, ride.rideId, device.no, s['이메일'], s['이름'],
+        a.id, a.choice || '', a.ok ? 'Y' : 'N', a.points || 0]);
+      qs.getRange(qs.getLastRow() + 1, 1, rows.length, 9).setValues(rows);
+    }
   } finally {
     lock.releaseLock();
   }
   return { saved: true };
+}
+
+/* ───────── 마을 퀴즈 ───────── */
+
+// 사용(Y)인 퀴즈를 읽음. 위도·경도가 비어 있으면 주소로 찾아서(구글 지도 지오코더) 시트에 채워 둠
+function readQuizzes_() {
+  const sh = SpreadsheetApp.getActive().getSheetByName(SHEET.QUIZ);
+  if (!sh) return [];
+  const values = sh.getDataRange().getValues();
+  const head = values[0];
+  const col = (name) => head.indexOf(name);
+  const out = [];
+  for (let i = 1; i < values.length; i++) {
+    const r = values[i];
+    if (r[col('사용(Y/N)')] !== 'Y' || !r[col('퀴즈ID')]) continue;
+    let lat = Number(r[col('위도')]), lng = Number(r[col('경도')]);
+    if ((!lat || !lng) && r[col('주소')]) {
+      const found = geocode_(String(r[col('주소')]));
+      if (found) {
+        lat = found.lat; lng = found.lng;
+        sh.getRange(i + 1, col('위도') + 1, 1, 2).setValues([[lat, lng]]);
+      }
+    }
+    if (!lat || !lng) continue;
+    out.push({
+      id: String(r[col('퀴즈ID')]), place: r[col('장소이름')], lat: lat, lng: lng,
+      radius: Number(r[col('반경(m)')]) || 150,
+      question: r[col('질문')],
+      choices: [r[col('보기1')], r[col('보기2')], r[col('보기3')], r[col('보기4')]].map(String).filter(c => c),
+      answer: Number(r[col('정답(1~4)')]) || 1,
+      explain: r[col('설명')] || '',
+      points: Number(r[col('점수')]) || 10
+    });
+  }
+  return out;
+}
+
+function geocode_(address) {
+  try {
+    const res = Maps.newGeocoder().setRegion('kr').setLanguage('ko').geocode(address);
+    if (res.status !== 'OK' || !res.results.length) return null;
+    const loc = res.results[0].geometry.location;
+    return { lat: loc.lat, lng: loc.lng };
+  } catch (e) {
+    return null;
+  }
 }
 
 /* ───────── 시트 읽기 ───────── */
@@ -181,4 +241,5 @@ function 시험_시트읽기() {
   Logger.log('기기 수: ' + readTable_(SHEET.DEVICE).length);
   Logger.log('학생 수: ' + readTable_(SHEET.STUDENT).length);
   Logger.log('코스: ' + JSON.stringify(readTable_(SHEET.COURSE)));
+  Logger.log('마을 퀴즈(위도·경도가 비어 있으면 주소로 채움): ' + JSON.stringify(readQuizzes_()));
 }

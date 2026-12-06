@@ -82,7 +82,7 @@ async function init() {
   $('loginMsg').textContent = '기기 정보를 불러오는 중…';
   try {
     const res = await api('init');
-    Object.assign(S, { device: res.device, students: res.students, courses: res.courses, physics: res.physics });
+    Object.assign(S, { device: res.device, students: res.students, courses: res.courses, physics: res.physics, quizzes: res.quizzes || [] });
     $('deviceInfo').textContent =
       `${S.device.no}번 ${S.device.type}${S.device.model ? ' · ' + S.device.model : ''} · 파워 보정 ×${S.device.factor}`;
     log(`기기 계정 로그인: ${S.device.account} (${S.device.no}번)`);
@@ -289,6 +289,7 @@ async function startRide() {
     grade: 0, gradeSentAt: 0, done: false,
   };
   HUD.setup(t, S.ride.length, `${S.student.grade}-${S.student.cls} ${S.student.name}`);
+  Quiz.prepare(S.quizzes, t, log);
   if (!S.avatarOn) { Avatar.mount($('avatar')); S.avatarOn = true; }
   Avatar.setJersey(Number(S.student.grade));
   Avatar.update({ cadence: 0, wkg: 0, moving: false });
@@ -342,6 +343,7 @@ function tick() {
   }
 
   syncVideo(video, R);
+  Quiz.check(R.distance);
   // 아바타: 케이던스가 없는 기기는 달리는 동안 85 rpm으로 보이게
   Avatar.update({ cadence: cad == null ? 85 : cad, wkg: power / S.body.weight, moving: R.v > 0.3 });
 
@@ -385,6 +387,7 @@ async function finishRide(finished) {
   clearInterval(S.timer);
   $('video').pause();
   Avatar.update({ cadence: 0, wkg: 0, moving: false });
+  Quiz.close();
   if (S.wake) { S.wake.release().catch(() => {}); S.wake = null; }
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   if (!S.sim) BLE.sendGrade(0);
@@ -396,6 +399,7 @@ async function finishRide(finished) {
     wkg: avgRaw * (S.sim ? 1 : S.device.factor) / S.body.weight,
     avgCadence: R.cadN ? R.sumCad / R.cadN : 0,
     avgHr: R.hrN ? R.sumHr / R.hrN : 0,
+    quiz: Quiz.result(),
   };
   log(`도착: ${finished ? '완주' : '중간에 그만'} · ${fmtTime(R.seconds)} · ${Math.round(R.distance)}m`);
 
@@ -406,6 +410,7 @@ async function finishRide(finished) {
     ['시간', fmtTime(R.seconds)],
     ['거리', fmtDist(R.distance)],
     ...(R.track ? [['오르막', `${Math.round(R.gain)} m`]] : []),
+    ...(ride.quiz.answers.length ? [['마을 퀴즈', `${ride.quiz.answers.length}문제 중 ${ride.quiz.correct}문제 정답 · ${ride.quiz.score}점`]] : []),
     ['평균 속도', `${(R.seconds ? R.distance / R.seconds * 3.6 : 0).toFixed(1)} km/h`],
     ['평균 파워', `${Math.round(avgRaw * (S.sim ? 1 : S.device.factor))} W (${ride.wkg.toFixed(1)} W/kg)`],
   ].map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('');

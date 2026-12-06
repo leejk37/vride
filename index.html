@@ -9,7 +9,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Noto+Sans+KR:wght@400;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css?v=4">
   <link rel="stylesheet" href="lib/leaflet/leaflet.css">
-  <link rel="stylesheet" href="ride.css?v=13">
+  <link rel="stylesheet" href="ride.css?v=14">
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
@@ -133,6 +133,13 @@
     </div>
 
     <div id="placeBanner" class="place-banner"><small>지금 지나는 곳</small><b id="placeBannerName"></b></div>
+    <div id="quizCard" class="quiz-card">
+      <div id="quizPlace" class="quiz-place"></div>
+      <div id="quizQ" class="quiz-q"></div>
+      <div id="quizChoices" class="quiz-choices"></div>
+      <div id="quizResult"></div>
+      <div class="quiz-timebar"><i id="quizTime"></i></div>
+    </div>
     <div id="rideMsg"></div>
     <div class="hud-bottom">
       <button id="btnStop" class="secondary stop">그만 타기</button>
@@ -171,6 +178,7 @@
   <script src="places.js?v=1"></script>
   <script src="hud.js?v=5"></script>
   <script src="avatar.js?v=1"></script>
-  <script src="ride.js?v=9"></script>
+  <script src="quiz.js?v=1"></script>
+  <script src="ride.js?v=10"></script>
 </body>
 </html>
