@@ -74,6 +74,8 @@ body:has(#scrRide.on) { max-width: none; padding: 0; overflow: hidden; }
 #hMap { width: 100%; height: 100%; background: #0b0f17; }
 #hMap .leaflet-control-attribution { font-size: 9px; background: rgba(5, 7, 13, .6); color: var(--soft); }
 #hMap .leaflet-control-attribution a { color: var(--soft); }
+/* OpenStreetMap 밝은 지도를 HUD에 맞게 어둡게 (지도 그림만, 코스 선·점은 그대로) */
+#hMap.osm-dark .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.85) contrast(.9) saturate(.45); }
 .me-dot { filter: drop-shadow(0 0 6px rgba(0, 229, 255, .95)); }
 .map-pro { position: relative; margin-top: 8px; }
 #hProfile { display: block; width: 336px; height: 56px; }

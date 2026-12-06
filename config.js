@@ -6,6 +6,9 @@ const CONFIG = {
   CLIENT_ID: '371854448038-fk0i4cgmh711dt5373c6d914d76dq6sb.apps.googleusercontent.com',
   // 로그인을 허용할 학교 도메인
   DOMAIN: 'cpe.es.kr',
+  // 미니맵 지도 바탕: 비워 두면 OpenStreetMap(키 필요 없음)을 어둡게 바꿔 씀.
+  // CARTO 어두운 지도를 쓰려면 carto.com/basemaps/apikey 에서 무료 키를 받아 넣음
+  CARTO_KEY: '',
   // 트레이너에 보내는 경사 비율 (1 = 영상 경사 그대로, 학생에게 무거우면 0.5 등으로 줄임)
   GRADE_SCALE: 1.0,
 };

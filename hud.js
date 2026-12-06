@@ -38,10 +38,20 @@ const HUD = (() => {
           doubleClickZoom: false, boxZoom: false, keyboard: false, touchZoom: false, fadeAnimation: false,
         });
         map.attributionControl.setPrefix(false);
-        window.L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-          subdomains: 'abcd', maxZoom: 19,
-          attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> © <a href="https://carto.com/attributions">CARTO</a>',
-        }).addTo(map);
+        // 지도 바탕: CARTO 키가 있으면 CARTO 어두운 지도, 없으면 OpenStreetMap 기본 지도를 어둡게 바꿔 씀 (키 필요 없음)
+        const key = (window.CONFIG && CONFIG.CARTO_KEY) || '';
+        if (key) {
+          window.L.tileLayer(`https://basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}{r}.png?key=${encodeURIComponent(key)}`, {
+            maxZoom: 19,
+            attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> © <a href="https://carto.com/attributions">CARTO</a>',
+          }).addTo(map);
+        } else {
+          document.getElementById('hMap').classList.add('osm-dark');
+          window.L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            maxZoom: 19,
+            attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+          }).addTo(map);
+        }
       }
       layers.forEach((l) => l.remove());
       const casing = window.L.polyline(latlngs, { color: '#000', weight: 9, opacity: 0.55, interactive: false });
