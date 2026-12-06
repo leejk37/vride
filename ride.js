@@ -247,6 +247,7 @@ function courseLen() { const t = track(); return t ? t.length : (S.course && S.c
 function gradeAt(d) { const t = track(); return t ? t.gradeAt(d) : 0; }
 function showCourseInfo() {
   const t = track(), msg = $('courseMsg');
+  if (t !== S.placesFor) { S.placesFor = t; Places.prepare(t, log); }   // 코스를 따라 마을 이름을 미리 찾아 둠
   if (!S.course) { msg.textContent = ''; return; }
   if (t) {
     const src = t === S.gpsTrack ? '영상 GPS' : '코스 자료';
@@ -346,7 +347,7 @@ function tick() {
 
   HUD.update({
     power, wkg: power / S.body.weight, cad, hr: st.hr, speed: R.v * 3.6, grade: gr,
-    distance: R.distance, length: R.length, gain: R.gain, seconds: R.seconds,
+    distance: R.distance, length: R.length, gain: R.gain, seconds: R.seconds, place: Places.at(R.distance),
   });
   if (!fresh && R.seconds > 3) { $('rideMsg').className = 'small'; $('rideMsg').textContent = '페달을 돌려 주세요'; }
   else if ($('rideMsg').className === 'small') $('rideMsg').textContent = '';

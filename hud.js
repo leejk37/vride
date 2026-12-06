@@ -4,7 +4,8 @@ const HUD = (() => {
   const $ = (id) => document.getElementById(id);
   const NS = 'http://www.w3.org/2000/svg';
   const PRO_W = 300, PRO_H = 56;
-  const MAP_ZOOM = 17;             // 지도 확대 정도 (내 주변 약 300 m)
+  const MAP_ZOOM = 17;             // 지도 확대 정도 (내 주변 약 500 m)
+  let place = '', bannerTimer = null;
   let T = null, L = 1, map = null, layers = [], doneLine = null, me = null, latlngs = [], gradeShown = 0;
 
   const svgEl = (tag, attrs) => {
@@ -22,7 +23,8 @@ const HUD = (() => {
 
   // 출발 전에 한 번: 지도와 고도 그래프를 그림
   function setup(track, length, name) {
-    T = track; L = length || 1; gradeShown = 0;
+    T = track; L = length || 1; gradeShown = 0; place = '';
+    $('hPlace').hidden = true; $('placeBanner').classList.remove('on');
     $('hName').textContent = name;
     $('hTotal').textContent = `${fmtDist(L)} ${distUnit(L)}`;
 
@@ -38,15 +40,14 @@ const HUD = (() => {
           doubleClickZoom: false, boxZoom: false, keyboard: false, touchZoom: false, fadeAnimation: false,
         });
         map.attributionControl.setPrefix(false);
-        // 지도 바탕: CARTO 키가 있으면 CARTO 어두운 지도, 없으면 OpenStreetMap 기본 지도를 어둡게 바꿔 씀 (키 필요 없음)
+        // 지도 바탕: CARTO 키가 있으면 CARTO Voyager(밝은 지도), 없으면 OpenStreetMap 기본 지도 (키 필요 없음)
         const key = (window.CONFIG && CONFIG.CARTO_KEY) || '';
         if (key) {
-          window.L.tileLayer(`https://basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}{r}.png?key=${encodeURIComponent(key)}`, {
+          window.L.tileLayer(`https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png?key=${encodeURIComponent(key)}`, {
             maxZoom: 19,
             attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> © <a href="https://carto.com/attributions">CARTO</a>',
           }).addTo(map);
         } else {
-          document.getElementById('hMap').classList.add('osm-dark');
           window.L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
             maxZoom: 19,
             attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
@@ -54,12 +55,12 @@ const HUD = (() => {
         }
       }
       layers.forEach((l) => l.remove());
-      const casing = window.L.polyline(latlngs, { color: '#000', weight: 9, opacity: 0.55, interactive: false });
-      const route = window.L.polyline(latlngs, { color: '#EAF2FF', weight: 5, opacity: 0.75, interactive: false });
-      doneLine = window.L.polyline([latlngs[0]], { color: '#B8FF3C', weight: 6, opacity: 1, interactive: false });
+      const casing = window.L.polyline(latlngs, { color: '#05070D', weight: 10, opacity: 0.55, interactive: false });
+      const route = window.L.polyline(latlngs, { color: '#00B8D9', weight: 6, opacity: 0.9, interactive: false });
+      doneLine = window.L.polyline([latlngs[0]], { color: '#7ED321', weight: 7, opacity: 1, interactive: false });
       const start = window.L.circleMarker(latlngs[0], { radius: 5, color: '#05070D', weight: 2, fillColor: '#B8FF3C', fillOpacity: 1, interactive: false });
       const finish = window.L.circleMarker(latlngs[latlngs.length - 1], { radius: 6, color: '#FF4D5E', weight: 3, fillColor: '#fff', fillOpacity: 1, interactive: false });
-      me = window.L.circleMarker(latlngs[0], { radius: 8, color: '#fff', weight: 3, fillColor: '#00E5FF', fillOpacity: 1, interactive: false, className: 'me-dot' });
+      me = window.L.circleMarker(latlngs[0], { radius: 10, color: '#fff', weight: 3, fillColor: '#00E5FF', fillOpacity: 1, interactive: false, className: 'me-dot' });
       layers = [casing, route, doneLine, start, finish, me];
       layers.forEach((l) => l.addTo(map));
       map.setView(latlngs[0], MAP_ZOOM, { animate: false });
@@ -90,8 +91,7 @@ const HUD = (() => {
     $('hHr').textContent = v.hr ? v.hr : '--';
 
     $('hSpeed').textContent = Math.round(v.speed);
-    $('hDist').textContent = fmtDist(v.distance);
-    $('hDistUnit').textContent = distUnit(v.distance);
+    $('hDist').textContent = (v.distance / 1000).toFixed(2);   // 화면 가운데 거리는 늘 km (m는 너무 자주 바뀜)
     $('hGain').textContent = Math.round(v.gain);
     $('hTime').textContent = fmtTime(v.seconds);
 
@@ -100,7 +100,21 @@ const HUD = (() => {
     const g = Math.abs(gradeShown) < 0.05 ? 0 : gradeShown;
     $('hGrade').textContent = `${g < 0 ? '−' : ''}${Math.abs(g).toFixed(1)}`;
     $('hGradeBox').dataset.level = g >= 7 ? 'hard' : g >= 3 ? 'mid' : g <= -2 ? 'down' : 'flat';
-    $('hLeft').textContent = `${fmtDist(left)} ${distUnit(left)}`;
+    $('hLeft').textContent = `${(left / 1000).toFixed(2)} km`;
+
+    // 지나는 마을 이름: 바뀌면 화면 가운데에 잠깐 크게 알려 줌
+    if (v.place && v.place !== place) {
+      const first = !place;
+      place = v.place;
+      $('hPlaceName').textContent = place;
+      $('hPlace').hidden = false;
+      if (!first) {
+        $('placeBannerName').textContent = place;
+        $('placeBanner').classList.add('on');
+        clearTimeout(bannerTimer);
+        bannerTimer = setTimeout(() => $('placeBanner').classList.remove('on'), 3500);
+      }
+    }
 
     const frac = Math.min(1, v.distance / L);
     $('hBar').style.width = (frac * 100) + '%';

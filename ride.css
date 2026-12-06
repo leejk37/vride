@@ -61,7 +61,7 @@ body:has(#scrRide.on) { max-width: none; padding: 0; overflow: hidden; }
 .pw-sub .wkg b { color: var(--cyan); }
 
 /* 가운데 위 주행 정보 */
-.hud-main { left: 50%; transform: translateX(-50%); padding: 8px 26px 10px; text-align: center; }
+.hud-main { left: calc((362px + 100vw - 596px) / 2); transform: translateX(-50%); padding: 8px 26px 10px; text-align: center; }
 .hm-row { display: flex; gap: 22px; justify-content: center; align-items: baseline; white-space: nowrap; }
 .hm-row b { font-size: 46px; line-height: 1.05; color: var(--ink); }
 .hm-row span:first-child b { color: var(--cyan); text-shadow: 0 0 14px rgba(0, 229, 255, .45); }
@@ -69,16 +69,19 @@ body:has(#scrRide.on) { max-width: none; padding: 0; overflow: hidden; }
 .hm-name span { color: var(--cyan); }
 
 /* 오른쪽 위 미니맵 */
-.hud-map { right: 16px; width: 362px; padding: 12px 13px; }
-#hMapBox { position: relative; width: 336px; height: 210px; overflow: hidden; border: 1px solid var(--line); }
-#hMap { width: 100%; height: 100%; background: #0b0f17; }
-#hMap .leaflet-control-attribution { font-size: 9px; background: rgba(5, 7, 13, .6); color: var(--soft); }
-#hMap .leaflet-control-attribution a { color: var(--soft); }
-/* OpenStreetMap 밝은 지도를 HUD에 맞게 어둡게 (지도 그림만, 코스 선·점은 그대로) */
-#hMap.osm-dark .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.85) contrast(.9) saturate(.45); }
+.hud-map { right: 16px; width: 564px; padding: 12px 13px; }
+#hMapBox { position: relative; width: 538px; height: 336px; overflow: hidden; border: 1px solid var(--line); }
+#hMap { width: 100%; height: 100%; background: #e9e5dc; }
+#hMap .leaflet-control-attribution { font-size: 10px; background: rgba(255, 255, 255, .75); color: #333; }
+#hMap .leaflet-control-attribution a { color: #333; }
+.place-chip { position: absolute; left: 10px; top: 10px; z-index: 500; padding: 6px 12px; background: rgba(5, 7, 13, .82); color: var(--ink); font-size: 18px; font-weight: 700; border-left: 3px solid var(--cyan); }
+.place-banner { position: absolute; left: 50%; top: 150px; transform: translate(-50%, -12px); opacity: 0; transition: opacity .5s, transform .5s; text-align: center; padding: 10px 34px 14px; background: rgba(5, 7, 13, .7); border: 1px solid rgba(124, 242, 255, .3); pointer-events: none; }
+.place-banner.on { opacity: 1; transform: translate(-50%, 0); }
+.place-banner small { display: block; color: var(--soft); font-size: 14px; }
+.place-banner b { font-size: 34px; color: var(--cyan); text-shadow: 0 0 14px rgba(0, 229, 255, .5); }
 .me-dot { filter: drop-shadow(0 0 6px rgba(0, 229, 255, .95)); }
 .map-pro { position: relative; margin-top: 8px; }
-#hProfile { display: block; width: 336px; height: 56px; }
+#hProfile { display: block; width: 538px; height: 64px; }
 #hProfile .ele-fill { fill: rgba(124, 242, 255, .16); }
 #hProfile .ele-line { fill: none; stroke: rgba(124, 242, 255, .8); stroke-width: 1.6; vector-effect: non-scaling-stroke; }
 #hProfile .ele-done { fill: rgba(184, 255, 60, .22); }
@@ -105,7 +108,7 @@ body:has(#scrRide.on) { max-width: none; padding: 0; overflow: hidden; }
 #hCad, #hHr { min-width: 2.6ch; }
 #hWkg { min-width: 2.9ch; }
 #hSpeed { min-width: 2.1ch; }
-#hDist { min-width: 3.9ch; }
+#hDist { min-width: 4.3ch; }
 #hGain { min-width: 2.6ch; }
 #hTime { min-width: 4.4ch; }
 #hGrade { min-width: 3.6ch; }
@@ -114,10 +117,11 @@ body:has(#scrRide.on) { max-width: none; padding: 0; overflow: hidden; }
 .hud-power { width: 330px; }
 
 /* 화면이 좁으면 미니맵을 작게 */
+@media (max-width: 1700px) { .hud-map { transform: scale(.8); transform-origin: top right; } .hud-main { left: calc((362px + 100vw - 484px) / 2); } }
 @media (max-width: 1100px) {
   .hm-row b { font-size: 34px; } .hm-row { gap: 18px; }
   .pw-main b { font-size: 52px; } .hud-power { min-width: 0; }
-  .hud-map { transform: scale(.8); transform-origin: top right; }
+  .hud-map { transform: scale(.62); transform-origin: top right; }
   .hud-power { width: 270px; }
 }
 

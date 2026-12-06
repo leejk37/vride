@@ -9,7 +9,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Noto+Sans+KR:wght@400;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css?v=4">
   <link rel="stylesheet" href="lib/leaflet/leaflet.css">
-  <link rel="stylesheet" href="ride.css?v=11">
+  <link rel="stylesheet" href="ride.css?v=12">
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
@@ -112,7 +112,7 @@
     <div class="hud-main">
       <div class="hm-row">
         <span><b id="hSpeed">0</b><small>KM/H</small></span>
-        <span><b id="hDist">0</b><small id="hDistUnit">M</small></span>
+        <span><b id="hDist">0.00</b><small>KM</small></span>
         <span><b id="hGain">0</b><small>M ▲</small></span>
         <span><b id="hTime">0:00</b><small>⏱</small></span>
       </div>
@@ -121,7 +121,7 @@
 
     <!-- 오른쪽 위: 미니맵과 고도 -->
     <div class="hud-map">
-      <div id="hMapBox"><div id="hMap"></div></div>
+      <div id="hMapBox"><div id="hMap"></div><div id="hPlace" class="place-chip" hidden>📍 <span id="hPlaceName"></span></div></div>
       <div class="map-pro">
         <svg id="hProfile" viewBox="0 0 300 56" preserveAspectRatio="none"></svg>
         <div id="hGradeBox" class="grade" data-level="flat"><b id="hGrade">0.0</b><small>%</small></div>
@@ -132,6 +132,7 @@
       </div>
     </div>
 
+    <div id="placeBanner" class="place-banner"><small>지금 지나는 곳</small><b id="placeBannerName"></b></div>
     <div id="rideMsg"></div>
     <div class="hud-bottom">
       <button id="btnStop" class="secondary stop">그만 타기</button>
@@ -167,8 +168,9 @@
   <script src="gpmf.js?v=1"></script>
   <script src="course.js?v=2"></script>
   <script src="lib/leaflet/leaflet.js"></script>
-  <script src="hud.js?v=3"></script>
+  <script src="places.js?v=1"></script>
+  <script src="hud.js?v=4"></script>
   <script src="avatar.js?v=1"></script>
-  <script src="ride.js?v=8"></script>
+  <script src="ride.js?v=9"></script>
 </body>
 </html>
