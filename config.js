@@ -9,6 +9,9 @@ const CONFIG = {
   // 미니맵 지도 바탕: 비워 두면 OpenStreetMap(키 필요 없음)을 어둡게 바꿔 씀.
   // CARTO 어두운 지도를 쓰려면 carto.com/basemaps/apikey 에서 무료 키를 받아 넣음
   CARTO_KEY: '',
+  // 브이월드(국토교통부) 위성·일반 지도: vworld.kr에서 무료 인증키를 받아 넣으면 미니맵 선택에 나타남
+  // (인증키 받을 때 서비스 URL에 https://leejk37.github.io 를 등록)
+  VWORLD_KEY: '',
   // 트레이너에 보내는 경사 비율 (1 = 영상 경사 그대로, 학생에게 무거우면 0.5 등으로 줄임)
   GRADE_SCALE: 1.0,
 };

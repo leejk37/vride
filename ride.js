@@ -82,11 +82,11 @@ async function init() {
   $('loginMsg').textContent = '기기 정보를 불러오는 중…';
   try {
     const res = await api('init');
-    Object.assign(S, { device: res.device, students: res.students, courses: res.courses, physics: res.physics, quizzes: res.quizzes || [] });
+    Object.assign(S, { device: res.device, students: res.students, courses: res.courses, physics: res.physics, quizzes: res.quizzes === undefined ? null : res.quizzes });
     $('deviceInfo').textContent =
       `${S.device.no}번 ${S.device.type}${S.device.model ? ' · ' + S.device.model : ''} · 파워 보정 ×${S.device.factor}`;
     log(`기기 계정 로그인: ${S.device.account} (${S.device.no}번)`);
-    fillCourses(); fillGrades();
+    fillCourses(); fillGrades(); fillMaps();
     show('scrSetup');
     retryPending();
   } catch (e) {
@@ -184,6 +184,15 @@ $('selStudent').onchange = async () => {
 };
 function clearStudent() { S.student = null; S.body = null; $('studentMsg').textContent = ''; checkReady(); }
 
+// ═════════ 미니맵 지도 종류 ═════════
+function fillMaps() {
+  opt($('selMap'), HUD.mapTypes().map((m) => [m.id, m.name]), '');
+  $('selMap').querySelector('option[value=""]').remove();
+  $('selMap').value = HUD.currentBase();
+}
+$('selMap').onchange = () => HUD.setBase($('selMap').value);
+$('hMapType').onclick = () => { $('selMap').value = HUD.nextBase(); };
+
 // ═════════ 코스와 영상 ═════════
 // 코스 자료 우선순위: 이 PC에서 고른 고프로 영상의 GPS > 코스 시트의 경사자료URL > 시트의 거리만(평지)
 
@@ -252,7 +261,8 @@ function showCourseInfo() {
   if (t) {
     const src = t === S.gpsTrack ? '영상 GPS' : '코스 자료';
     msg.innerHTML = `<span class="ok">${src}: ${fmtDist(t.length)} · 오르막 ${Math.round(t.gain)} m · 가장 가파른 곳 ${t.maxGrade.toFixed(1)}%</span>` +
-      (t.hasTime ? ' · 영상을 GPS 시간에 맞춰 재생' : '');
+      (t.hasTime ? ' · 영상을 GPS 시간에 맞춰 재생' : '') +
+      `<br>${Quiz.describe(S.quizzes, t)}`;
   } else if (S.course.distance) {
     msg.textContent = `경로 정보가 없어 평지 ${fmtDist(S.course.distance)}로 달립니다.`;
   } else {

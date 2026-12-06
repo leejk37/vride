@@ -107,10 +107,13 @@ body:has(#scrRide.on) { max-width: none; padding: 0; overflow: hidden; }
 .quiz-pin b { font: 900 17px var(--mono); color: #05070D; line-height: 1; }
 .quiz-pin.ok { background: var(--lime); }
 .quiz-pin.no { background: #9AA1AE; }
+.quiz-pin.off { opacity: .55; background: #FFE29A; }
 #hProfile .quiz-tick-line { stroke: #FFC93C; stroke-width: 1.5; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
 #hProfile .quiz-tick-dot { fill: #FFC93C; stroke: #05070D; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 #hProfile .quiz-tick.ok .quiz-tick-dot { fill: var(--lime); }
 #hProfile .quiz-tick.no .quiz-tick-dot { fill: #9AA1AE; }
+.maptype-btn { position: absolute; right: 10px; top: 10px; z-index: 600; padding: 6px 10px; font: 700 14px "Noto Sans KR", system-ui, sans-serif; color: var(--ink); background: rgba(5, 7, 13, .82); border: 1px solid var(--line); cursor: pointer; }
+.maptype-btn:hover { border-color: var(--cyan); }
 .nextquiz-chip { position: absolute; left: 10px; bottom: 10px; z-index: 500; padding: 5px 12px; background: rgba(5, 7, 13, .82); color: var(--ink); font-size: 16px; font-weight: 700; border-left: 3px solid #FFC93C; }
 .nextquiz-chip b { display: inline-grid; place-items: center; width: 22px; height: 22px; margin-right: 4px; border-radius: 50%; background: #FFC93C; color: #05070D; font-family: var(--mono); }
 

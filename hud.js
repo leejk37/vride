@@ -40,19 +40,7 @@ const HUD = (() => {
           doubleClickZoom: false, boxZoom: false, keyboard: false, touchZoom: false, fadeAnimation: false,
         });
         map.attributionControl.setPrefix(false);
-        // 지도 바탕: CARTO 키가 있으면 CARTO Voyager(밝은 지도), 없으면 OpenStreetMap 기본 지도 (키 필요 없음)
-        const key = (window.CONFIG && CONFIG.CARTO_KEY) || '';
-        if (key) {
-          window.L.tileLayer(`https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png?key=${encodeURIComponent(key)}`, {
-            maxZoom: 19,
-            attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> © <a href="https://carto.com/attributions">CARTO</a>',
-          }).addTo(map);
-        } else {
-          window.L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-            maxZoom: 19,
-            attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-          }).addTo(map);
-        }
+        setBase(currentBase());
       }
       layers.forEach((l) => l.remove());
       const casing = window.L.polyline(latlngs, { color: '#05070D', weight: 10, opacity: 0.55, interactive: false });
@@ -83,18 +71,68 @@ const HUD = (() => {
     $('hEleRange').textContent = T && T.hasEle ? `${Math.round(eMin)}–${Math.round(eMax)} m` : '';
   }
 
+  // ── 지도 종류 ──
+  // 키가 필요 없는 지도 2개 + config.js에 키를 넣으면 쓸 수 있는 지도
+  const OSM_ATTR = '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
+  function mapTypes() {
+    const C = window.CONFIG || {}, list = [];
+    list.push({ id: 'osm', name: '일반 지도', layers: [['https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: OSM_ATTR }]] });
+    list.push({ id: 'sat', name: '위성 사진', layers: [['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+      { maxZoom: 19, attribution: 'Tiles © Esri — Esri, Maxar, Earthstar Geographics' }]] });
+    if (C.VWORLD_KEY) {
+      const k = encodeURIComponent(C.VWORLD_KEY), at = '© <a href="https://www.vworld.kr">VWorld</a> 국토교통부';
+      list.push({ id: 'vsat', name: '브이월드 위성(지명)', layers: [
+        [`https://api.vworld.kr/req/wmts/1.0.0/${k}/Satellite/{z}/{y}/{x}.jpeg`, { maxZoom: 19, attribution: at }],
+        [`https://api.vworld.kr/req/wmts/1.0.0/${k}/Hybrid/{z}/{y}/{x}.png`, { maxZoom: 19 }]] });
+      list.push({ id: 'vbase', name: '브이월드 일반', layers: [[`https://api.vworld.kr/req/wmts/1.0.0/${k}/Base/{z}/{y}/{x}.png`, { maxZoom: 19, attribution: at }]] });
+    }
+    if (C.CARTO_KEY) {
+      list.push({ id: 'carto', name: 'CARTO 지도', layers: [[`https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png?key=${encodeURIComponent(C.CARTO_KEY)}`,
+        { maxZoom: 19, attribution: OSM_ATTR + ' © <a href="https://carto.com/attributions">CARTO</a>' }]] });
+    }
+    return list;
+  }
+  function currentBase() {
+    let id = 'osm';
+    try { id = localStorage.getItem('vride.map') || 'osm'; } catch (e) {}
+    return mapTypes().some((m) => m.id === id) ? id : 'osm';
+  }
+  let baseLayers = [];
+  function setBase(id) {
+    const t = mapTypes().find((m) => m.id === id) || mapTypes()[0];
+    try { localStorage.setItem('vride.map', t.id); } catch (e) {}
+    if (!map) return t.id;
+    baseLayers.forEach((l) => l.remove());
+    baseLayers = t.layers.map(([url, opt]) => window.L.tileLayer(url, opt).addTo(map));
+    baseLayers.forEach((l) => l.bringToBack());
+    const btn = document.getElementById('hMapType');
+    if (btn) btn.textContent = `🗺 ${t.name}`;
+    return t.id;
+  }
+  // 주행 중 지도 왼쪽 위 버튼(또는 키보드 M)으로 다음 지도로
+  function nextBase() {
+    const list = mapTypes(), i = list.findIndex((m) => m.id === currentBase());
+    return setBase(list[(i + 1) % list.length].id);
+  }
+  document.addEventListener('keydown', (e) => { if ((e.key === 'm' || e.key === 'M') && map && document.querySelector('#scrRide.on')) nextBase(); });
+
   // 퀴즈 지점: 지도에는 노란 「?」 핀, 고도 그래프에는 노란 표시. 풀고 나면 맞으면 초록 ✓, 틀리면 회색 ✕
   function setQuizSpots(spots) {
-    Object.values(quizPins).forEach((m) => m.remove());
+    Object.values(quizPins).forEach((m) => m.remove());   // 핀과 반경 원
     quizPins = {}; quizTicks = {};
     $('hProfile').querySelectorAll('.quiz-tick').forEach((e) => e.remove());
     for (const q of spots) {
       if (map && window.L) {
-        quizPins[q.id] = window.L.marker([q.lat, q.lng], {
+        const ring = window.L.circle([q.lat, q.lng], { radius: q.radius, color: '#FFC93C', weight: 2, opacity: q.onCourse ? 0.9 : 0.5,
+          fillOpacity: q.onCourse ? 0.12 : 0.04, dashArray: q.onCourse ? null : '6 6', interactive: false }).addTo(map);
+        const pin = window.L.marker([q.lat, q.lng], {
           interactive: false, keyboard: false, zIndexOffset: 500,
-          icon: window.L.divIcon({ className: 'quiz-pin', html: '<b>?</b>', iconSize: [30, 30], iconAnchor: [15, 15] }),
+          icon: window.L.divIcon({ className: `quiz-pin${q.onCourse ? '' : ' off'}`, html: '<b>?</b>', iconSize: [30, 30], iconAnchor: [15, 15] }),
         }).addTo(map);
+        quizPins[q.id] = pin;
+        quizPins[q.id + ':ring'] = ring;
       }
+      if (!q.onCourse) continue;
       const x = (q.d / L) * PRO_W;
       const tick = svgEl('g', { class: 'quiz-tick' });
       tick.append(svgEl('line', { x1: x, x2: x, y1: 0, y2: PRO_H, class: 'quiz-tick-line' }),
@@ -105,7 +143,7 @@ const HUD = (() => {
   }
   function quizDone(id, ok) {
     const pin = quizPins[id];
-    if (pin) pin.setIcon(window.L.divIcon({ className: `quiz-pin ${ok ? 'ok' : 'no'}`, html: `<b>${ok ? '✓' : '✕'}</b>`, iconSize: [30, 30], iconAnchor: [15, 15] }));
+    if (pin && pin.setIcon) pin.setIcon(window.L.divIcon({ className: `quiz-pin ${ok ? 'ok' : 'no'}`, html: `<b>${ok ? '✓' : '✕'}</b>`, iconSize: [30, 30], iconAnchor: [15, 15] }));
     if (quizTicks[id]) quizTicks[id].classList.add(ok ? 'ok' : 'no');
   }
 
@@ -161,5 +199,5 @@ const HUD = (() => {
     }
   }
 
-  return { setup, update, setQuizSpots, quizDone };
+  return { setup, update, setQuizSpots, quizDone, mapTypes, currentBase, setBase, nextBase };
 })();

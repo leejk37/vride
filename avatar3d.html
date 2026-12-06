@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>vride · 3D 아바타 시험</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Noto+Sans+KR:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css?v=4">
+  <link rel="stylesheet" href="ride.css?v=17">
+  <style>
+    body { max-width: none; padding: 0; overflow: hidden; }
+    .stage { position: fixed; inset: 0; background: linear-gradient(180deg, #6C8FB3 0%, #A9C3D9 44%, #59654E 45%, #3B4436 70%, #2B2F2A 100%); }
+    .stage video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+    #av2d, #av3d { position: absolute; left: 50%; bottom: 40px; transform: translateX(-50%); height: 46vh; pointer-events: none; }
+    #av2d { aspect-ratio: 2 / 3; height: 38vh; bottom: 74px; }
+    #av3d { aspect-ratio: 1 / 1; }
+    .ctl { position: fixed; left: 16px; top: 16px; width: 330px; padding: 14px 16px; background: rgba(5, 7, 13, .82); border: 1px solid var(--line); z-index: 5; }
+    .ctl h2 { margin: 0 0 10px; }
+    .ctl label { display: grid; grid-template-columns: 96px 1fr 56px; align-items: center; gap: 8px; margin: 8px 0; font-size: 14px; }
+    .ctl input[type=range] { width: 100%; accent-color: var(--lime); }
+    .ctl b { font-family: var(--mono); color: var(--cyan); text-align: right; }
+    .ctl .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+    .ctl button { padding: 8px 12px; font-size: 14px; }
+    .ctl button.on { border-color: var(--lime); color: var(--lime); }
+    .fps { position: fixed; right: 16px; top: 16px; padding: 6px 10px; background: rgba(5, 7, 13, .8); font-family: var(--mono); color: var(--lime); z-index: 5; }
+  </style>
+</head>
+<body>
+  <div class="stage">
+    <video id="video" muted loop playsinline></video>
+    <div id="av2d" hidden></div>
+    <div id="av3d"></div>
+  </div>
+  <div class="fps" id="fps">-- fps</div>
+
+  <div class="ctl">
+    <h2>3D 아바타 시험</h2>
+    <div class="row">
+      <button id="btn3d" class="secondary on">3D 보기</button>
+      <button id="btn2d" class="secondary">2D 보기</button>
+      <label class="file" style="display:inline-block;margin:0;padding:8px 12px">영상 고르기 <input id="file" type="file" accept="video/*"></label>
+    </div>
+    <label>케이던스 <input id="cad" type="range" min="0" max="120" value="85"><b id="cadV">85</b></label>
+    <label>W/kg <input id="wkg" type="range" min="0" max="8" step="0.1" value="2.5"><b id="wkgV">2.5</b></label>
+    <label>커브 <input id="lean" type="range" min="-1" max="1" step="0.05" value="0"><b id="leanV">0</b></label>
+    <label>경사 % <input id="grade" type="range" min="-8" max="12" step="0.5" value="0"><b id="gradeV">0</b></label>
+    <label>학년(저지) <input id="jersey" type="range" min="1" max="6" value="4"><b id="jerseyV">4</b></label>
+    <p class="soft" style="font-size:13px;margin:8px 0 0">W/kg 5 이상이면 일어서서 타요. 오른쪽 위 숫자는 화면이 1초에 몇 번 그려지는지(부드러움)예요. 학교 PC에서 40 이상이면 충분해요.</p>
+  </div>
+
+  <script src="avatar.js?v=1"></script>
+  <script type="module">
+    import * as Avatar3D from './avatar3d.js?v=1';
+    const $ = (id) => document.getElementById(id);
+    Avatar3D.mount($('av3d'));
+    Avatar.mount($('av2d'));
+
+    const read = () => ({
+      cadence: +$('cad').value, wkg: +$('wkg').value, lean: +$('lean').value, grade: +$('grade').value,
+      moving: +$('cad').value > 0,
+    });
+    function apply() {
+      const v = read();
+      for (const k of ['cad', 'wkg', 'lean', 'grade', 'jersey']) $(k + 'V').textContent = $(k).value;
+      Avatar3D.update(v); Avatar.update(v);
+      Avatar3D.setJersey(+$('jersey').value); Avatar.setJersey(+$('jersey').value);
+    }
+    document.querySelectorAll('.ctl input[type=range]').forEach((i) => { i.oninput = apply; });
+    apply();
+
+    $('btn3d').onclick = () => { $('av3d').hidden = false; $('av2d').hidden = true; $('btn3d').classList.add('on'); $('btn2d').classList.remove('on'); };
+    $('btn2d').onclick = () => { $('av3d').hidden = true; $('av2d').hidden = false; $('btn2d').classList.add('on'); $('btn3d').classList.remove('on'); };
+    $('file').onchange = () => { const f = $('file').files[0]; if (f) { $('video').src = URL.createObjectURL(f); $('video').play(); } };
+
+    // 1초에 몇 번 그려지는지
+    let n = 0, t0 = performance.now();
+    (function loop(t) { n++; if (t - t0 > 1000) { $('fps').textContent = `${Math.round(n * 1000 / (t - t0))} fps`; n = 0; t0 = t; } requestAnimationFrame(loop); })(t0);
+  </script>
+</body>
+</html>
