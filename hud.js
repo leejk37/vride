@@ -91,7 +91,7 @@ const HUD = (() => {
     $('hHr').textContent = v.hr ? v.hr : '--';
 
     $('hSpeed').textContent = Math.round(v.speed);
-    $('hDist').textContent = (v.distance / 1000).toFixed(2);   // 화면 가운데 거리는 늘 km (m는 너무 자주 바뀜)
+    $('hDist').textContent = (v.distance / 1000).toFixed(1);   // 화면 가운데 거리는 늘 km (m는 너무 자주 바뀜)
     $('hGain').textContent = Math.round(v.gain);
     $('hTime').textContent = fmtTime(v.seconds);
 
@@ -100,7 +100,7 @@ const HUD = (() => {
     const g = Math.abs(gradeShown) < 0.05 ? 0 : gradeShown;
     $('hGrade').textContent = `${g < 0 ? '−' : ''}${Math.abs(g).toFixed(1)}`;
     $('hGradeBox').dataset.level = g >= 7 ? 'hard' : g >= 3 ? 'mid' : g <= -2 ? 'down' : 'flat';
-    $('hLeft').textContent = `${(left / 1000).toFixed(2)} km`;
+    $('hLeft').textContent = `${(left / 1000).toFixed(1)} km`;
 
     // 지나는 마을 이름: 바뀌면 화면 가운데에 잠깐 크게 알려 줌
     if (v.place && v.place !== place) {

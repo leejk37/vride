@@ -108,7 +108,7 @@ body:has(#scrRide.on) { max-width: none; padding: 0; overflow: hidden; }
 #hCad, #hHr { min-width: 2.6ch; }
 #hWkg { min-width: 2.9ch; }
 #hSpeed { min-width: 2.1ch; }
-#hDist { min-width: 4.3ch; }
+#hDist { min-width: 3.4ch; }
 #hGain { min-width: 2.6ch; }
 #hTime { min-width: 4.4ch; }
 #hGrade { min-width: 3.6ch; }
