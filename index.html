@@ -9,7 +9,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Noto+Sans+KR:wght@400;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css?v=4">
   <link rel="stylesheet" href="lib/leaflet/leaflet.css">
-  <link rel="stylesheet" href="ride.css?v=18">
+  <link rel="stylesheet" href="ride.css?v=19">
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
@@ -60,17 +60,26 @@
     </div>
 
     <div class="panel">
-      <h2>02 // 코스와 영상</h2>
+      <h2>02 // 맵과 루트</h2>
       <div class="row">
-        <select id="selCourse"></select>
-        <label class="file">영상 파일 고르기 <input id="videoFile" type="file" accept="video/*"></label>
-        <span id="videoName" class="soft"></span>
+        <select id="selWorld"></select>
+        <button id="btnFolder" class="secondary">영상 폴더 지정</button>
+        <span id="folderName" class="soft"></span>
       </div>
-      <div class="row">
-        <label class="file">GPS 파일 고르기 (CSV) <input id="gpsFile" type="file" accept=".csv,.txt"></label>
-        <span id="gpsName" class="soft"></span>
-        <span class="soft">· 변환한 영상처럼 GPS가 없는 영상일 때</span>
-      </div>
+      <div id="routeList" class="routes"></div>
+      <select id="selCourse" hidden></select>
+      <details class="manual">
+        <summary class="soft">직접 파일 고르기 (시험용)</summary>
+        <div class="row">
+          <label class="file">영상 파일 고르기 <input id="videoFile" type="file" accept="video/*"></label>
+          <span id="videoName" class="soft"></span>
+        </div>
+        <div class="row">
+          <label class="file">GPS 파일 고르기 (CSV) <input id="gpsFile" type="file" accept=".csv,.txt"></label>
+          <span id="gpsName" class="soft"></span>
+          <span class="soft">· 변환한 영상처럼 GPS가 없는 영상일 때</span>
+        </div>
+      </details>
       <div class="row">
         <span class="soft">미니맵</span>
         <select id="selMap"></select>
@@ -190,6 +199,6 @@
   <script src="hud.js?v=8"></script>
   <script src="avatar.js?v=1"></script>
   <script src="quiz.js?v=4"></script>
-  <script src="ride.js?v=16"></script>
+  <script src="ride.js?v=17"></script>
 </body>
 </html>

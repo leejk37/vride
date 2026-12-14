@@ -8,7 +8,8 @@ const S = {
   token: null, tokenExp: 0, tokenWaiters: [],
   device: null, students: [], courses: [], physics: null,
   student: null, body: null, course: null, videoUrl: null, localVideo: null,
-  gpsTrack: null, csvTrack: null, csvSpan: 0, jsonTrack: null, extracting: false,
+  gpsTrack: null, csvTrack: null, csvSpan: 0, csvAuto: false, jsonTrack: null, extracting: false, loadingGps: false,
+  dir: null, loadSeq: 0,             // dir: 이 PC의 영상 폴더(크롬이 기억), loadSeq: 루트를 바꿔 누를 때 앞 작업 무시용
   ride: null, timer: null, wake: null,
   sim: false, simPower: 120,          // 시뮬레이션 모드: 트레이너 대신 화면에서 파워를 정함
 };
@@ -86,6 +87,7 @@ async function init() {
     $('deviceInfo').textContent =
       `${S.device.no}번 ${S.device.type}${S.device.model ? ' · ' + S.device.model : ''} · 파워 보정 ×${S.device.factor}`;
     log(`기기 계정 로그인: ${S.device.account} (${S.device.no}번)`);
+    await loadFolder();
     fillCourses(); fillGrades(); fillMaps();
     show('scrSetup');
     retryPending();
@@ -194,31 +196,159 @@ $('selMap').onchange = () => HUD.setBase($('selMap').value);
 $('hMapType').onclick = () => { $('selMap').value = HUD.nextBase(); };
 
 // ═════════ 코스와 영상 ═════════
-// 코스 자료 우선순위: 이 PC에서 고른 고프로 영상의 GPS > 코스 시트의 경사자료URL > 시트의 거리만(평지)
+// 코스 자료 우선순위: 영상 속 GPS > GPS 파일(코스 시트 「GPS파일」 또는 직접 고른 CSV) > 코스 시트의 경사자료URL > 시트의 거리만(평지)
 
+// 맵(지역) → 루트 카드 → 누르면 영상(이 PC 영상 폴더)과 GPS(서버의 드라이브 파일)를 자동으로 불러옴
 function fillCourses() {
-  opt($('selCourse'), S.courses.map((c) => [c.id, c.distance ? `${c.name} (${fmtDist(c.distance)})` : c.name]), '코스 고르기');
-  if (S.courses.length === 1) { $('selCourse').value = S.courses[0].id; loadCourse(); }
+  const worlds = [...new Set(S.courses.map((c) => c.world || '기타'))];
+  opt($('selWorld'), worlds.map((w) => [w, w]), '맵 고르기');
+  opt($('selCourse'), S.courses.map((c) => [c.id, c.name]), '코스 고르기');   // 고른 루트를 담아 두는 곳(화면에는 안 보임)
+  let w = null;
+  try { w = localStorage.getItem('vride.world'); } catch (e) {}
+  if (!worlds.includes(w)) w = worlds.length === 1 ? worlds[0] : '';
+  $('selWorld').value = w;
+  renderRoutes();
 }
+$('selWorld').onchange = () => {
+  try { localStorage.setItem('vride.world', $('selWorld').value); } catch (e) {}
+  renderRoutes();
+};
+const esc = (x) => String(x).replace(/[<>&"]/g, (ch) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[ch]));
+async function renderRoutes() {
+  const w = $('selWorld').value, box = $('routeList');
+  if (!w) { box.innerHTML = '<p class="soft">맵을 먼저 골라 주세요.</p>'; return; }
+  const list = S.courses.filter((c) => (c.world || '기타') === w);
+  const idx = await folderIndex(false);   // 허용 창 없이 볼 수 있을 때만 영상 유무 표시
+  box.innerHTML = list.map((c) => {
+    let v;
+    if (!c.videoFile) v = c.videoUrl ? '영상 주소 사용' : '<span class="bad">코스 시트에 영상파일 이름 없음</span>';
+    else if (!S.dir) v = '<span class="bad">영상 폴더 지정 필요</span>';
+    else if (!idx) v = '<span class="soft">누르면 폴더 허용 창이 떠요</span>';
+    else v = idx.has(c.videoFile.toLowerCase()) ? '<span class="ok">영상 ✓</span>' : `<span class="bad">폴더에 ${esc(c.videoFile)} 없음</span>`;
+    const g = c.hasGps ? '<span class="ok">GPS ✓</span>' : c.gradeUrl ? '경사자료' : '<span class="soft">GPS 없음</span>';
+    const on = S.course && S.course.id === c.id ? ' on' : '';
+    return `<button class="route${on}" data-id="${esc(c.id)}"><b>${esc(c.name)}</b>` +
+      `<span class="soft">${c.distance ? fmtDist(c.distance) : ''}</span><span>${v} · ${g}</span></button>`;
+  }).join('') || '<p class="soft">이 맵에는 루트가 없습니다.</p>';
+}
+$('routeList').onclick = async (e) => {
+  const b = e.target.closest('.route');
+  if (!b) return;
+  await folderIndex(true);   // 버튼을 누른 순간이라 폴더 허용 창을 띄울 수 있음
+  $('selCourse').value = b.dataset.id;
+  loadCourse();
+};
+
+// ─── 이 PC의 영상 폴더: 처음 한 번 고르면 크롬이 기억 (IndexedDB에 보관) ───
+function idb(mode, key, val) {
+  return new Promise((res, rej) => {
+    const o = indexedDB.open('vride', 1);
+    o.onupgradeneeded = () => o.result.createObjectStore('kv');
+    o.onerror = () => rej(o.error);
+    o.onsuccess = () => {
+      try {
+        const st = o.result.transaction('kv', mode === 'get' ? 'readonly' : 'readwrite').objectStore('kv');
+        const r = mode === 'get' ? st.get(key) : st.put(val, key);
+        r.onsuccess = () => res(r.result);
+        r.onerror = () => rej(r.error);
+      } catch (e) { rej(e); }
+    };
+  });
+}
+async function loadFolder() {
+  if (!window.showDirectoryPicker) {
+    $('btnFolder').hidden = true;
+    $('folderName').textContent = '이 브라우저는 영상 폴더 기억을 지원하지 않아요. 아래 「직접 파일 고르기」를 쓰세요.';
+    return;
+  }
+  try { S.dir = (await idb('get', 'videoDir')) || null; } catch (e) { S.dir = null; }
+  showFolder();
+}
+function showFolder() {
+  $('folderName').innerHTML = S.dir ? `영상 폴더: <b>${esc(S.dir.name)}</b>` : '<span class="bad">영상 폴더가 아직 정해지지 않았어요 (PC마다 처음 한 번)</span>';
+}
+$('btnFolder').onclick = async () => {
+  try {
+    const h = await window.showDirectoryPicker({ id: 'vride-video', mode: 'read' });
+    S.dir = h;
+    await idb('put', 'videoDir', h);
+    log(`영상 폴더를 정했습니다: ${h.name}`);
+  } catch (e) {
+    if (e.name !== 'AbortError') log('영상 폴더 지정 실패: ' + e.message, true);
+  }
+  showFolder();
+  renderRoutes();
+};
+// 폴더 안 파일 목록(소문자 이름 → 파일). ask=true면 필요할 때 허용 창을 띄움
+async function folderIndex(ask) {
+  if (!S.dir) return null;
+  try {
+    let p = await S.dir.queryPermission({ mode: 'read' });
+    if (p !== 'granted' && ask) p = await S.dir.requestPermission({ mode: 'read' });
+    if (p !== 'granted') return null;
+    const idx = new Map();
+    for await (const [name, h] of S.dir.entries()) if (h.kind === 'file') idx.set(name.toLowerCase(), h);
+    return idx;
+  } catch (e) {
+    log('영상 폴더를 읽지 못했습니다: ' + e.message, true);
+    return null;
+  }
+}
+
 $('selCourse').onchange = loadCourse;
 async function loadCourse() {
+  const seq = ++S.loadSeq;
   S.course = S.courses.find((c) => c.id === $('selCourse').value) || null;
-  S.jsonTrack = null;
+  S.jsonTrack = null; S.loadingGps = false;
+  // 앞 루트에서 자동으로 불러온 영상·GPS는 비움 (직접 고른 파일은 남김)
+  if (S.localVideo && S.localVideo.auto) { URL.revokeObjectURL(S.localVideo.url); S.localVideo = null; S.gpsTrack = null; $('videoName').textContent = ''; }
+  if (S.csvAuto) { S.csvTrack = null; S.csvSpan = 0; S.csvAuto = false; $('gpsName').textContent = ''; }
   pickVideo();
-  if (S.course && S.course.gradeUrl) {
+  renderRoutes();
+  if (!S.course) { showCourseInfo(); checkReady(); return; }
+  log(`루트 선택: ${S.course.name}`);
+  const jobs = [];
+  if (S.course.videoFile) jobs.push(autoVideo(seq));
+  if (S.course.hasGps) jobs.push(autoGps(seq));
+  if (S.course.gradeUrl) jobs.push((async () => {
     try {
-      S.jsonTrack = Course.fromJson(await (await fetch(S.course.gradeUrl)).json(), S.course.distance);
-      if (S.jsonTrack) log(`코스 자료를 불러왔습니다: ${fmtDist(S.jsonTrack.length)}${S.jsonTrack.hasMap ? ' · 지도 있음' : ''}`);
+      const t = Course.fromJson(await (await fetch(S.course.gradeUrl)).json(), S.course.distance);
+      if (seq !== S.loadSeq) return;
+      S.jsonTrack = t;
+      if (t) log(`코스 자료를 불러왔습니다: ${fmtDist(t.length)}${t.hasMap ? ' · 지도 있음' : ''}`);
     } catch (e) {
       log('코스 자료(경사자료URL) 불러오기 실패: ' + e.message, true);
     }
-  }
+  })());
+  await Promise.all(jobs);
+  if (seq !== S.loadSeq) return;
   showCourseInfo();
   checkReady();
 }
-$('videoFile').onchange = async () => {
-  const f = $('videoFile').files[0];
-  if (!f) return;
+async function autoVideo(seq) {
+  const idx = await folderIndex(false);
+  if (seq !== S.loadSeq) return;
+  if (!idx) { log(S.dir ? '영상 폴더 허용이 필요해요. 루트 카드를 다시 눌러 「허용」을 골라 주세요.' : '「영상 폴더 지정」을 먼저 눌러 주세요.', true); return; }
+  const h = idx.get(S.course.videoFile.toLowerCase());
+  if (!h) { log(`영상 폴더(${S.dir.name})에 ${S.course.videoFile} 파일이 없습니다. USB로 복사해 주세요.`, true); return; }
+  await useVideoFile(await h.getFile(), seq);
+}
+async function autoGps(seq) {
+  S.loadingGps = true; checkReady();
+  try {
+    const res = await api('courseGps', { courseId: S.course.id });
+    if (seq !== S.loadSeq) return;
+    useGpsPoints(parseGpsCsv(res.text), '서버의 GPS파일', true);
+  } catch (e) {
+    if (seq === S.loadSeq) log('GPS파일 불러오기 실패: ' + e.message, true);
+  } finally {
+    if (seq === S.loadSeq) { S.loadingGps = false; checkReady(); }
+  }
+}
+$('videoFile').onchange = () => { const f = $('videoFile').files[0]; if (f) useVideoFile(f, 0); };
+// seq가 0이면 직접 고른 파일, 아니면 루트를 눌러 자동으로 불러온 파일
+async function useVideoFile(f, seq) {
+  const stale = () => seq && seq !== S.loadSeq;
   if (S.localVideo) URL.revokeObjectURL(S.localVideo.url);
   S.localVideo = null; S.gpsTrack = null;
   pickVideo();
@@ -227,6 +357,7 @@ $('videoFile').onchange = async () => {
   $('courseMsg').textContent = '이 컴퓨터에서 영상이 재생되는지 확인하는 중…';
   const url = URL.createObjectURL(f);
   const play = await checkPlayable(url);
+  if (stale()) { URL.revokeObjectURL(url); return; }
   if (!play.ok) {
     URL.revokeObjectURL(url);
     $('videoFile').value = '';
@@ -238,7 +369,7 @@ $('videoFile').onchange = async () => {
     return;
   }
   if (play.why === 'timeout') log('영상 확인이 오래 걸려 그냥 진행합니다. 주행 화면에 영상이 안 나오면 H.264로 변환해 주세요.');
-  S.localVideo = { url, name: f.name, duration: play.duration };
+  S.localVideo = { url, name: f.name, duration: play.duration, auto: !!seq };
   checkCsvSync();
   pickVideo();
   // 고프로 영상이면 GPS를 읽어 코스(지도·고도·경사·영상 시간)를 만듦
@@ -248,14 +379,14 @@ $('videoFile').onchange = async () => {
     const r = await GPMF.extract(f, (p) => { $('courseMsg').textContent = `영상의 GPS를 읽는 중… ${Math.round(p * 100)}%`; });
     S.gpsTrack = r.points.length >= 10 ? Course.fromGps(r.points) : null;
     if (S.gpsTrack) log(`영상 GPS(${r.format}) ${r.points.length}개 점 → ${fmtDist(S.gpsTrack.length)}, 오르막 ${Math.round(S.gpsTrack.gain)} m`);
-    else log(r.format ? '영상에 GPS는 있지만 위치가 잡힌 구간이 거의 없습니다.' : '이 영상에는 GPS 정보가 없습니다' + (S.csvTrack ? ' → 고른 GPS 파일을 씁니다.' : '. 변환한 영상이면 「GPS 파일 고르기」로 원본의 GPS를 골라 주세요.'), !r.format && !S.csvTrack);
+    else log(r.format ? '영상에 GPS는 있지만 위치가 잡힌 구간이 거의 없습니다.' : '이 영상에는 GPS 정보가 없습니다' + (S.csvTrack ? ' → 고른 GPS 파일을 씁니다.' : '. 변환한 영상이면 코스 시트 「GPS파일」 칸에 원본의 GPS 파일을 등록해 주세요.'), !r.format && !S.csvTrack && !(S.course && S.course.hasGps));
   } catch (e) {
     log('영상 GPS 읽기 실패: ' + e.message, true);
   }
   S.extracting = false;
   showCourseInfo();
   checkReady();
-};
+}
 // 이 브라우저가 영상 그림을 실제로 풀어 보여 줄 수 있는지 확인
 // HEVC를 못 푸는 PC는 오류를 내거나, 소리만 읽고 그림 크기가 0으로 나옴
 function checkPlayable(url, timeoutMs = 15000) {
@@ -284,27 +415,37 @@ function checkPlayable(url, timeoutMs = 15000) {
 $('gpsFile').onchange = async () => {
   const f = $('gpsFile').files[0];
   if (!f) return;
-  try {
-    const pts = parseGpsCsv(await f.arrayBuffer());
-    if (pts.length < 10) throw new Error('읽을 수 있는 GPS 점이 거의 없습니다');
-    S.csvTrack = Course.fromGps(pts);
-    if (!S.csvTrack) throw new Error('움직인 거리가 너무 짧습니다');
-    S.csvSpan = pts[pts.length - 1].t + 0.5;
-    $('gpsName').textContent = f.name;
-    log(`GPS 파일 ${pts.length}초 분량 → ${fmtDist(S.csvTrack.length)}, 오르막 ${Math.round(S.csvTrack.gain)} m`);
-    checkCsvSync();
-  } catch (e) {
-    S.csvTrack = null; S.csvSpan = 0;
-    $('gpsFile').value = ''; $('gpsName').textContent = '';
-    log('GPS 파일 읽기 실패: ' + e.message, true);
-  }
-  showCourseInfo();
-  checkReady();
+  if (!useGpsPoints(parseGpsCsv(await f.arrayBuffer()), f.name, false)) $('gpsFile').value = '';
 };
-function parseGpsCsv(buf) {
-  const b = new Uint8Array(buf);
-  const enc = b[0] === 0xFF && b[1] === 0xFE ? 'utf-16le' : b[0] === 0xFE && b[1] === 0xFF ? 'utf-16be' : 'utf-8';
-  const lines = new TextDecoder(enc).decode(buf).replace(/^﻿/, '').split(/\r?\n/);
+function useGpsPoints(pts, name, auto) {
+  try {
+    if (pts.length < 10) throw new Error('읽을 수 있는 GPS 점이 거의 없습니다');
+    const t = Course.fromGps(pts);
+    if (!t) throw new Error('움직인 거리가 너무 짧습니다');
+    S.csvTrack = t; S.csvAuto = auto;
+    S.csvSpan = pts[pts.length - 1].t + 0.5;
+    $('gpsName').textContent = name;
+    log(`GPS 파일 ${pts.length}초 분량 → ${fmtDist(t.length)}, 오르막 ${Math.round(t.gain)} m`);
+    checkCsvSync();
+    return true;
+  } catch (e) {
+    S.csvTrack = null; S.csvSpan = 0; S.csvAuto = false;
+    $('gpsName').textContent = '';
+    log('GPS 파일 읽기 실패: ' + e.message, true);
+    return false;
+  } finally {
+    showCourseInfo();
+    checkReady();
+  }
+}
+function parseGpsCsv(src) {   // src: 파일 내용(ArrayBuffer) 또는 서버가 보낸 글자
+  let text = src;
+  if (typeof src !== 'string') {
+    const b = new Uint8Array(src);
+    const enc = b[0] === 0xFF && b[1] === 0xFE ? 'utf-16le' : b[0] === 0xFE && b[1] === 0xFF ? 'utf-16be' : 'utf-8';
+    text = new TextDecoder(enc).decode(src);
+  }
+  const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/);
   const toSec = (x) => {   // "2026:11:24 23:01:06.499" · "2026-11-24T23:01:06Z" · 그냥 초
     if (/^-?\d+(\.\d+)?$/.test(x)) return Number(x);
     const m = x.match(/^(\d{4})[:\-/](\d{1,2})[:\-/](\d{1,2})[ T](\d{1,2}):(\d{2}):(\d{2}(?:\.\d+)?)/);
@@ -377,7 +518,7 @@ function showCourseInfo() {
 
 function checkReady() {
   const trainerOk = S.sim || BLE.trainerOn();
-  $('btnStart').disabled = !(trainerOk && S.course && courseLen() > 0 && S.videoUrl && !S.extracting && S.student && S.body);
+  $('btnStart').disabled = !(trainerOk && S.course && courseLen() > 0 && S.videoUrl && !S.extracting && !S.loadingGps && S.student && S.body);
 }
 
 // ═════════ 라이딩 ═════════

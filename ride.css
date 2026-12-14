@@ -24,6 +24,13 @@ select {
 select:focus { outline: 1px solid var(--cyan); }
 .file { padding: 12px 18px; border: 1px dashed var(--line); cursor: pointer; font-weight: 700; }
 .file input { display: none; }
+.routes { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; margin-top: 14px; }
+.route { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; text-align: left; padding: 14px 16px; background: #0A1220; border: 1px solid var(--line); color: var(--ink); cursor: pointer; font-size: 15px; clip-path: none; }
+.route b { font-size: 19px; }
+.route:hover { border-color: var(--cyan); }
+.route.on { border-color: var(--lime); box-shadow: 0 0 0 1px var(--lime) inset; }
+.manual { margin-top: 14px; }
+.manual summary { cursor: pointer; margin-bottom: 10px; }
 .sim-range { width: 260px; accent-color: var(--lime); }
 .sim-badge { font-family: var(--mono); font-weight: 900; font-size: 13px; letter-spacing: 2px; color: #021018; background: var(--amber); padding: 4px 8px; }
 #btnSim.on { border-color: var(--amber); color: var(--amber); }
