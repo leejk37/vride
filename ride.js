@@ -220,8 +220,25 @@ $('videoFile').onchange = async () => {
   const f = $('videoFile').files[0];
   if (!f) return;
   if (S.localVideo) URL.revokeObjectURL(S.localVideo.url);
-  S.localVideo = { url: URL.createObjectURL(f), name: f.name };
-  S.gpsTrack = null;
+  S.localVideo = null; S.gpsTrack = null;
+  pickVideo();
+  // 먼저 이 컴퓨터에서 영상 그림이 실제로 나오는지 확인 (고프로 원본 HEVC는 PC에 따라 안 나옴)
+  S.extracting = true; checkReady();
+  $('courseMsg').textContent = '이 컴퓨터에서 영상이 재생되는지 확인하는 중…';
+  const url = URL.createObjectURL(f);
+  const play = await checkPlayable(url);
+  if (!play.ok) {
+    URL.revokeObjectURL(url);
+    $('videoFile').value = '';
+    S.extracting = false;
+    pickVideo(); checkReady();
+    log(`영상 재생 불가(${play.why}): ${f.name}`, true);
+    $('courseMsg').innerHTML = `<span class="bad">이 컴퓨터에서는 「${f.name.replace(/[<>&"]/g, '')}」 영상을 재생할 수 없어요.</span><br>` +
+      '고프로 원본(HEVC)이라면 <b>H.264(MP4)로 변환한 뒤</b> 다시 골라 주세요.';
+    return;
+  }
+  if (play.why === 'timeout') log('영상 확인이 오래 걸려 그냥 진행합니다. 주행 화면에 영상이 안 나오면 H.264로 변환해 주세요.');
+  S.localVideo = { url, name: f.name };
   pickVideo();
   // 고프로 영상이면 GPS를 읽어 코스(지도·고도·경사·영상 시간)를 만듦
   S.extracting = true; checkReady();
@@ -238,6 +255,27 @@ $('videoFile').onchange = async () => {
   showCourseInfo();
   checkReady();
 };
+// 이 브라우저가 영상 그림을 실제로 풀어 보여 줄 수 있는지 확인
+// HEVC를 못 푸는 PC는 오류를 내거나, 소리만 읽고 그림 크기가 0으로 나옴
+function checkPlayable(url, timeoutMs = 15000) {
+  return new Promise((resolve) => {
+    const v = document.createElement('video');
+    v.muted = true; v.playsInline = true; v.preload = 'auto';
+    let done = false;
+    const finish = (ok, why) => {
+      if (done) return;
+      done = true; clearTimeout(timer);
+      v.onerror = v.onloadedmetadata = v.onloadeddata = null;
+      v.removeAttribute('src'); v.load();
+      resolve({ ok, why });
+    };
+    const timer = setTimeout(() => finish(true, 'timeout'), timeoutMs);   // 판단 못 하면 막지 않음
+    v.onerror = () => finish(false, '지원하지 않는 형식');
+    v.onloadedmetadata = () => { if (!v.videoWidth) finish(false, '그림 없음(소리만)'); };
+    v.onloadeddata = () => finish(v.videoWidth > 0, v.videoWidth > 0 ? '' : '그림 없음(소리만)');
+    v.src = url;
+  });
+}
 // 이 PC에서 고른 영상 파일이 있으면 그것을, 없으면 코스 시트의 영상URL을 씀
 function pickVideo() {
   if (S.localVideo) {
@@ -286,6 +324,11 @@ async function startRide() {
     video.onloadedmetadata = () => r(true);
     video.onerror = () => r(false);
   });
+  if (ok && !video.videoWidth) {
+    log('영상에 그림이 없습니다(소리만 읽힘). 이 컴퓨터가 영상 형식(HEVC 등)을 풀지 못합니다: ' + S.videoUrl, true);
+    alert('이 컴퓨터에서는 이 영상의 그림이 나오지 않아요. 고프로 원본(HEVC)이라면 H.264(MP4)로 변환한 영상을 골라 주세요.');
+    return;
+  }
   if (!ok) {
     log('영상을 열지 못했습니다: ' + S.videoUrl, true);
     alert('영상을 열지 못했습니다. 영상 주소를 확인하거나, 이 컴퓨터의 영상 파일을 골라 주세요.');
