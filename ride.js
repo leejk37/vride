@@ -8,7 +8,7 @@ const S = {
   token: null, tokenExp: 0, tokenWaiters: [],
   device: null, students: [], courses: [], physics: null,
   student: null, body: null, course: null, videoUrl: null, localVideo: null,
-  gpsTrack: null, jsonTrack: null, extracting: false,
+  gpsTrack: null, csvTrack: null, csvSpan: 0, jsonTrack: null, extracting: false,
   ride: null, timer: null, wake: null,
   sim: false, simPower: 120,          // 시뮬레이션 모드: 트레이너 대신 화면에서 파워를 정함
 };
@@ -238,7 +238,8 @@ $('videoFile').onchange = async () => {
     return;
   }
   if (play.why === 'timeout') log('영상 확인이 오래 걸려 그냥 진행합니다. 주행 화면에 영상이 안 나오면 H.264로 변환해 주세요.');
-  S.localVideo = { url, name: f.name };
+  S.localVideo = { url, name: f.name, duration: play.duration };
+  checkCsvSync();
   pickVideo();
   // 고프로 영상이면 GPS를 읽어 코스(지도·고도·경사·영상 시간)를 만듦
   S.extracting = true; checkReady();
@@ -247,7 +248,7 @@ $('videoFile').onchange = async () => {
     const r = await GPMF.extract(f, (p) => { $('courseMsg').textContent = `영상의 GPS를 읽는 중… ${Math.round(p * 100)}%`; });
     S.gpsTrack = r.points.length >= 10 ? Course.fromGps(r.points) : null;
     if (S.gpsTrack) log(`영상 GPS(${r.format}) ${r.points.length}개 점 → ${fmtDist(S.gpsTrack.length)}, 오르막 ${Math.round(S.gpsTrack.gain)} m`);
-    else log(r.format ? '영상에 GPS는 있지만 위치가 잡힌 구간이 거의 없습니다.' : '이 영상에는 GPS 정보가 없습니다.', !r.format);
+    else log(r.format ? '영상에 GPS는 있지만 위치가 잡힌 구간이 거의 없습니다.' : '이 영상에는 GPS 정보가 없습니다' + (S.csvTrack ? ' → 고른 GPS 파일을 씁니다.' : '. 변환한 영상이면 「GPS 파일 고르기」로 원본의 GPS를 골라 주세요.'), !r.format && !S.csvTrack);
   } catch (e) {
     log('영상 GPS 읽기 실패: ' + e.message, true);
   }
@@ -266,8 +267,9 @@ function checkPlayable(url, timeoutMs = 15000) {
       if (done) return;
       done = true; clearTimeout(timer);
       v.onerror = v.onloadedmetadata = v.onloadeddata = null;
+      const dur = v.duration;
       v.removeAttribute('src'); v.load();
-      resolve({ ok, why });
+      resolve({ ok, why, duration: isFinite(dur) ? dur : 0 });
     };
     const timer = setTimeout(() => finish(true, 'timeout'), timeoutMs);   // 판단 못 하면 막지 않음
     v.onerror = () => finish(false, '지원하지 않는 형식');
@@ -275,6 +277,71 @@ function checkPlayable(url, timeoutMs = 15000) {
     v.onloadeddata = () => finish(v.videoWidth > 0, v.videoWidth > 0 ? '' : '그림 없음(소리만)');
     v.src = url;
   });
+}
+// ─── GPS 파일(CSV): 영상을 H.264로 변환하면 GPS가 빠지므로, 원본에서 뽑아 둔 GPS를 따로 읽음 ───
+// 한 줄 = 시각, 위도, 경도, 속도(km/h), 고도  (mp4_gps_checker에서 뽑은 형식, UTF-16/UTF-8 모두 읽음)
+// 첫 점의 시각을 영상 0초로 봄 → 원본 앞뒤를 자르지 않고 변환한 영상과 시간이 맞음
+$('gpsFile').onchange = async () => {
+  const f = $('gpsFile').files[0];
+  if (!f) return;
+  try {
+    const pts = parseGpsCsv(await f.arrayBuffer());
+    if (pts.length < 10) throw new Error('읽을 수 있는 GPS 점이 거의 없습니다');
+    S.csvTrack = Course.fromGps(pts);
+    if (!S.csvTrack) throw new Error('움직인 거리가 너무 짧습니다');
+    S.csvSpan = pts[pts.length - 1].t + 0.5;
+    $('gpsName').textContent = f.name;
+    log(`GPS 파일 ${pts.length}초 분량 → ${fmtDist(S.csvTrack.length)}, 오르막 ${Math.round(S.csvTrack.gain)} m`);
+    checkCsvSync();
+  } catch (e) {
+    S.csvTrack = null; S.csvSpan = 0;
+    $('gpsFile').value = ''; $('gpsName').textContent = '';
+    log('GPS 파일 읽기 실패: ' + e.message, true);
+  }
+  showCourseInfo();
+  checkReady();
+};
+function parseGpsCsv(buf) {
+  const b = new Uint8Array(buf);
+  const enc = b[0] === 0xFF && b[1] === 0xFE ? 'utf-16le' : b[0] === 0xFE && b[1] === 0xFF ? 'utf-16be' : 'utf-8';
+  const lines = new TextDecoder(enc).decode(buf).replace(/^﻿/, '').split(/\r?\n/);
+  const toSec = (x) => {   // "2026:11:24 23:01:06.499" · "2026-11-24T23:01:06Z" · 그냥 초
+    if (/^-?\d+(\.\d+)?$/.test(x)) return Number(x);
+    const m = x.match(/^(\d{4})[:\-/](\d{1,2})[:\-/](\d{1,2})[ T](\d{1,2}):(\d{2}):(\d{2}(?:\.\d+)?)/);
+    return m ? Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5]) / 1000 + Number(m[6]) : NaN;
+  };
+  const raw = [];
+  for (const line of lines) {
+    const c = line.split(/[,\t;]/).map((x) => x.trim());
+    if (c.length < 4) continue;
+    const t = toSec(c[0]), lat = Number(c[1]), lon = Number(c[2]);
+    if (!isFinite(t) || !isFinite(lat) || !isFinite(lon) || (lat === 0 && lon === 0)) continue;   // 제목 줄·빈 위치는 건너뜀
+    const spd = c.length >= 5 ? Number(c[3]) / 3.6 : NaN;          // km/h → m/s
+    const alt = Number(c.length >= 5 ? c[4] : c[3]);
+    raw.push({ t, lat, lon, alt, spd });
+  }
+  if (!raw.length) return [];
+  // 1초씩 묶어 평균 (영상 속 GPS를 읽을 때와 같은 방식)
+  const t0 = raw[0].t, out = [];
+  let bin = null;
+  for (const p of raw) {
+    const k = Math.floor(p.t - t0);
+    if (!bin || bin.k !== k) { bin = { k, list: [] }; out.push(bin); }
+    bin.list.push(p);
+  }
+  return out.map(({ k, list }) => {
+    const avg = (key) => list.reduce((a, g) => a + g[key], 0) / list.length;
+    const spd = avg('spd');
+    return { t: k + 0.5, lat: avg('lat'), lon: avg('lon'), alt: avg('alt'), spd: isFinite(spd) ? spd : 99 };
+  });
+}
+// 영상 길이와 GPS 길이를 비교 (변환할 때 앞뒤가 잘렸으면 장면이 어긋남)
+function checkCsvSync() {
+  if (!S.csvTrack || !S.localVideo || !S.localVideo.duration) return;
+  const diff = S.localVideo.duration - S.csvSpan;
+  if (Math.abs(diff) <= 2) log(`영상 길이와 GPS 길이가 맞습니다 (차이 ${diff.toFixed(1)}초)`);
+  else log(`영상(${Math.round(S.localVideo.duration)}초)과 GPS(${Math.round(S.csvSpan)}초) 길이가 ${Math.abs(diff).toFixed(0)}초 다릅니다. ` +
+    '변환할 때 앞뒤가 잘렸거나 다른 영상일 수 있어요. 주행 중 지도와 장면이 맞는지 확인해 주세요.', true);
 }
 // 이 PC에서 고른 영상 파일이 있으면 그것을, 없으면 코스 시트의 영상URL을 씀
 function pickVideo() {
@@ -289,7 +356,7 @@ function pickVideo() {
     $('videoName').textContent = '';
   }
 }
-function track() { return (S.localVideo && S.gpsTrack) || S.jsonTrack || null; }
+function track() { return (S.localVideo && S.gpsTrack) || S.csvTrack || S.jsonTrack || null; }
 function courseLen() { const t = track(); return t ? t.length : (S.course && S.course.distance) || 0; }
 function gradeAt(d) { const t = track(); return t ? t.gradeAt(d) : 0; }
 function showCourseInfo() {
@@ -297,14 +364,14 @@ function showCourseInfo() {
   if (t !== S.placesFor) { S.placesFor = t; Places.prepare(t, log); }   // 코스를 따라 마을 이름을 미리 찾아 둠
   if (!S.course) { msg.textContent = ''; return; }
   if (t) {
-    const src = t === S.gpsTrack ? '영상 GPS' : '코스 자료';
+    const src = t === S.gpsTrack ? '영상 GPS' : t === S.csvTrack ? 'GPS 파일' : '코스 자료';
     msg.innerHTML = `<span class="ok">${src}: ${fmtDist(t.length)} · 오르막 ${Math.round(t.gain)} m · 가장 가파른 곳 ${t.maxGrade.toFixed(1)}%</span>` +
       (t.hasTime ? ' · 영상을 GPS 시간에 맞춰 재생' : '') +
       `<br>${Quiz.describe(S.quizzes, t)}`;
   } else if (S.course.distance) {
     msg.textContent = `경로 정보가 없어 평지 ${fmtDist(S.course.distance)}로 달립니다.`;
   } else {
-    msg.innerHTML = '<span class="bad">고프로 영상(GPS 포함)을 고르거나, 코스 시트에 거리(m)를 입력해 주세요.</span>';
+    msg.innerHTML = '<span class="bad">고프로 영상(GPS 포함)이나 GPS 파일을 고르거나, 코스 시트에 거리(m)를 입력해 주세요.</span>';
   }
 }
 
