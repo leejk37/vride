@@ -52,8 +52,11 @@ jobs:
         env:
           CLASPRC: ${{ secrets.CLASPRC_JSON }}
         run: |
-          printf '%s' "$CLASPRC" > ~/.clasprc.json
+          # Cloud Shell 화면에서 복사하면 긴 줄이 중간에 끊겨 줄바꿈이 섞이므로 줄바꿈·제어문자를 지움 (JSON 안에는 원래 없음)
+          printf '%s' "$CLASPRC" | tr -d '\000-\037' > ~/.clasprc.json
           chmod 600 ~/.clasprc.json
+          node -e "JSON.parse(require('fs').readFileSync(process.env.HOME+'/.clasprc.json','utf8'))" \
+            || { echo "### 멈춤: CLASPRC_JSON 내용이 올바르지 않습니다. { 부터 } 까지 빠짐없이 다시 복사해 넣어 주세요." >> "$GITHUB_STEP_SUMMARY"; exit 1; }
 
       - name: 편집기 코드 받아서 저장소 코드와 합치기
         if: steps.chk.outputs.ok == 'true'
