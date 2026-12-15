@@ -149,6 +149,7 @@ const HUD = (() => {
 
   // 0.25초마다
   function update(v) {
+    fitHud();
     $('hPower').textContent = Math.round(v.power);
     $('hWkg').textContent = v.wkg.toFixed(1);
     $('hCad').textContent = v.cad == null ? '--' : Math.round(v.cad);
@@ -209,6 +210,7 @@ const HUD = (() => {
     if (box) box.dataset.view = v;
     if (btn) btn.textContent = VIEW_LABEL[v];
     if (v === 'full' && map) setTimeout(() => map.invalidateSize(), 50);   // 다시 보일 때 지도 크기 맞추기
+    fitKey = ''; setTimeout(() => fitHud(true), 0);
     return v;
   }
   function nextView() {
@@ -225,5 +227,31 @@ const HUD = (() => {
     document.addEventListener('keydown', (e) => { if ((e.key === 'h' || e.key === 'H') && document.querySelector('#scrRide.on')) nextView(); });
   }
 
-  return { setup, update, setQuizSpots, quizDone, mapTypes, currentBase, setBase, nextBase, setView, nextView };
+  // ── 화면 크기에 맞추기 ──
+  // 세 패널의 원래 너비를 재서, 한 줄에 겹치지 않게 들어가는 비율(최대 1)로 함께 줄이고
+  // 주행 정보는 파워와 지도 사이 가운데에 둔다. 높이가 낮은 화면(작은 태블릿)도 지도가 아래 막대를 덮지 않게.
+  var fitKey = '';   // setView가 먼저 불릴 수 있어 var
+  function fitHud(force) {
+    const scr = document.getElementById('scrRide');
+    if (!scr || !scr.classList.contains('on')) return;
+    const pw = document.querySelector('.hud-power'), mn = document.querySelector('.hud-main'), mp = document.getElementById('hudMap');
+    if (!pw || !mn || !mp) return;
+    const W = window.innerWidth, H = window.innerHeight;
+    const key = `${W}x${H}:${mp.dataset.view}`;
+    if (!force && key === fitKey) return;
+    fitKey = key;
+    const M = 16, GAP = 14;
+    const pW = pw.offsetWidth, mW = mn.offsetWidth, rW = mp.offsetWidth, rH = mp.offsetHeight;
+    let sc = Math.min(1, (W - 2 * M - 2 * GAP) / (pW + mW + rW));
+    sc = Math.min(sc, Math.max(0.3, (H - 150) / Math.max(rH, 1)));   // 지도 패널이 아래 막대(그만 타기)를 덮지 않게
+    const left = M + pW * sc, right = W - M - rW * sc;
+    scr.style.setProperty('--hud-s', sc.toFixed(3));
+    scr.style.setProperty('--hud-main-x', `${Math.round((left + right) / 2)}px`);
+    scr.style.setProperty('--hud-banner-y', `${Math.round(M + mn.offsetHeight * sc + 24)}px`);
+    scr.style.setProperty('--hud-q', Math.max(0.6, Math.min(1, H / 900, W / 1500)).toFixed(3));
+  }
+  window.addEventListener('resize', () => fitHud(true));
+  window.addEventListener('orientationchange', () => setTimeout(() => fitHud(true), 200));
+
+  return { setup, update, setQuizSpots, quizDone, mapTypes, currentBase, setBase, nextBase, setView, nextView, fitHud };
 })();

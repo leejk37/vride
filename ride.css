@@ -176,14 +176,14 @@ body:has(#scrRide.on) { max-width: none; padding: 0; overflow: hidden; }
 .hm-row small { display: inline-block; min-width: 2.6em; text-align: left; }
 .hud-power { width: 330px; }
 
-/* 화면이 좁으면 미니맵을 작게 */
-@media (max-width: 1700px) { .hud-map { transform: scale(.8); transform-origin: top right; } .hud-main { left: calc((362px + 100vw - 484px) / 2); } }
-@media (max-width: 1100px) {
-  .hm-row b { font-size: 34px; } .hm-row { gap: 18px; }
-  .pw-main b { font-size: 52px; } .hud-power { min-width: 0; }
-  .hud-map { transform: scale(.62); transform-origin: top right; }
-  .hud-power { width: 270px; }
-}
+/* 화면 크기에 맞추기: 세 패널(파워·주행 정보·지도)을 같은 비율로 줄여 겹치지 않게 — 비율과 위치는 hud.js의 fitHud()가 계산 */
+.hud-power { transform: scale(var(--hud-s, 1)); transform-origin: top left; }
+.hud-map { transform: scale(var(--hud-s, 1)); transform-origin: top right; }
+.hud-main { left: var(--hud-main-x, 50%); transform: translateX(-50%) scale(var(--hud-s, 1)); transform-origin: top center; }
+.place-banner { top: var(--hud-banner-y, 150px); left: var(--hud-main-x, 50%); transform: translate(-50%, -12px) scale(var(--hud-q, 1)); transform-origin: top center; }
+.place-banner.on { transform: translate(-50%, 0) scale(var(--hud-q, 1)); }
+.quiz-card { transform: translate(-30px, -50%) scale(var(--hud-q, 1)); transform-origin: left center; }
+.quiz-card.on { transform: translate(0, -50%) scale(var(--hud-q, 1)); }
 
 #rideMsg {
   position: absolute; top: 42%; left: 0; right: 0; text-align: center;
@@ -203,3 +203,6 @@ body:has(#scrRide.on) { max-width: none; padding: 0; overflow: hidden; }
 .result td { padding: 10px 18px; font-size: 20px; border-bottom: 1px solid var(--line); }
 .result td:first-child { color: var(--soft); }
 .result td:last-child { font-family: var(--mono); font-weight: 700; color: var(--cyan); }
+
+/* 좁은 화면·터치 기기: 키보드 안내는 숨겨 「그만 타기」와 겹치지 않게 */
+@media (max-width: 1200px), (pointer: coarse) { .key-hint { display: none; } }
