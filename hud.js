@@ -211,6 +211,7 @@ const HUD = (() => {
     if (btn) btn.textContent = VIEW_LABEL[v];
     if (v === 'full' && map) setTimeout(() => map.invalidateSize(), 50);   // 다시 보일 때 지도 크기 맞추기
     fitKey = ''; setTimeout(() => fitHud(true), 0);
+    syncChips();
     return v;
   }
   function nextView() {
@@ -225,6 +226,44 @@ const HUD = (() => {
     const btn = document.getElementById('hMapView');
     if (btn) btn.onclick = nextView;
     document.addEventListener('keydown', (e) => { if ((e.key === 'h' || e.key === 'H') && document.querySelector('#scrRide.on')) nextView(); });
+  }
+
+  // ── 패널 하나씩 보이기·숨기기: 아래 「보기」 줄의 버튼 (파워·속도·거리·아바타·지도), PC에 기억 ──
+  const PARTS = ['power', 'main', 'avatar'];
+  function hidden() {
+    try { return JSON.parse(localStorage.getItem('vride.hide') || '[]'); } catch (e) { return []; }
+  }
+  function applyParts() {
+    const scr = document.getElementById('scrRide'), h = hidden();
+    if (!scr) return;
+    PARTS.forEach((p) => scr.classList.toggle('hide-' + p, h.includes(p)));
+    syncChips();
+    fitKey = ''; setTimeout(() => fitHud(true), 0);
+  }
+  function syncChips() {
+    const h = hidden(), box = document.getElementById('hudMap');
+    document.querySelectorAll('.view-chip').forEach((b) => {
+      const p = b.dataset.part;
+      const on = p === 'map' ? !(box && box.dataset.view === 'min') : !h.includes(p);
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+  }
+  function togglePart(p) {
+    if (p === 'map') {
+      const box = document.getElementById('hudMap');
+      setView(box && box.dataset.view === 'min' ? 'full' : 'min');
+      return;
+    }
+    const h = hidden(), i = h.indexOf(p);
+    if (i >= 0) h.splice(i, 1); else h.push(p);
+    try { localStorage.setItem('vride.hide', JSON.stringify(h)); } catch (e) {}
+    applyParts();
+  }
+  {
+    const bar = document.getElementById('viewBar');
+    if (bar) bar.onclick = (e) => { const b = e.target.closest('.view-chip'); if (b) togglePart(b.dataset.part); };
+    applyParts();
   }
 
   // ── 화면 크기에 맞추기 ──
@@ -253,5 +292,5 @@ const HUD = (() => {
   window.addEventListener('resize', () => fitHud(true));
   window.addEventListener('orientationchange', () => setTimeout(() => fitHud(true), 200));
 
-  return { setup, update, setQuizSpots, quizDone, mapTypes, currentBase, setBase, nextBase, setView, nextView, fitHud };
+  return { setup, update, setQuizSpots, quizDone, mapTypes, currentBase, setBase, nextBase, setView, nextView, fitHud, togglePart };
 })();

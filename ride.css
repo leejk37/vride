@@ -206,3 +206,10 @@ body:has(#scrRide.on) { max-width: none; padding: 0; overflow: hidden; }
 
 /* 좁은 화면·터치 기기: 키보드 안내는 숨겨 「그만 타기」와 겹치지 않게 */
 @media (max-width: 1200px), (pointer: coarse) { .key-hint { display: none; } }
+
+/* 아래 「보기」 줄: 패널 하나씩 보이기·숨기기 */
+.view-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-right: 150px; }
+.view-bar > .soft { font-size: 14px; margin-right: 2px; }
+.view-chip { padding: 6px 12px; font-size: 14px; font-weight: 700; color: var(--soft); background: rgba(5, 7, 13, .7); border: 1px solid var(--line); clip-path: none; }
+.view-chip.on { color: #021018; background: var(--cyan); border-color: var(--cyan); }
+#scrRide.hide-power .hud-power, #scrRide.hide-main .hud-main, #scrRide.hide-avatar .avatar { display: none; }
