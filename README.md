@@ -32,4 +32,4 @@ virtual ride 혹은 village ride
 - [설치 안내](docs/setup.md) — OAuth·앱스스크립트·시트
 - [개발 로드맵](docs/roadmap.md)
 - [조사 자료](docs/research.md) — 플랫폼·요금·FTMS·트레이너
-- [촬영 가이드](docs/filming.md) — 고프로11 차량 촬영
+- [촬영 가이드](docs/filming.md) — 고프로13 차량 촬영
