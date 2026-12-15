@@ -13,11 +13,17 @@
   <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Noto+Sans+KR:wght@400;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css?v=4">
   <link rel="stylesheet" href="lib/leaflet/leaflet.css">
-  <link rel="stylesheet" href="ride.css?v=28">
+  <link rel="stylesheet" href="ride.css?v=29">
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
   <div class="grid-bg" aria-hidden="true"></div>
+  <div class="admin-bar admin-only">
+    <b>선생님 관리 화면</b>
+    <a href="quiz-preview.html">마을 퀴즈 미리보기</a>
+    <a href="test.html">트레이너 연결 시험</a>
+    <button id="btnExitAdmin" class="link">학생 화면으로</button>
+  </div>
 
   <!-- 1. 기기 계정 로그인 -->
   <section id="scrLogin" class="screen on">
@@ -26,7 +32,7 @@
         <p class="eyebrow">VRIDE // LOGIN</p>
         <h1>청평초 가상라이딩</h1>
       </div>
-          <button id="btnInstall" class="secondary" hidden>앱으로 설치</button>
+          <button id="btnInstall" class="secondary admin-only" hidden>앱으로 설치</button>
     </header>
     <section id="support" class="notice" hidden></section>
     <div class="panel">
@@ -52,7 +58,7 @@
       <div class="row">
         <button id="btnTrainer" class="primary">트레이너 연결</button>
         <button id="btnHr" class="secondary">심박계 연결</button>
-        <button id="btnSim" class="secondary">트레이너 없이 시뮬레이션</button>
+        <button id="btnSim" class="secondary admin-only">트레이너 없이 시뮬레이션</button>
         <span id="trainerInfo" class="soft"></span>
       </div>
       <div id="simPanel" class="row" hidden>
@@ -68,12 +74,12 @@
       <h2>02 // 맵과 루트</h2>
       <div class="row">
         <select id="selWorld"></select>
-        <button id="btnFolder" class="secondary">영상 폴더 지정</button>
-        <span id="folderName" class="soft"></span>
+        <button id="btnFolder" class="secondary admin-only">영상 폴더 지정</button>
+        <span id="folderName" class="soft admin-only"></span>
       </div>
       <div id="routeList" class="routes"></div>
       <select id="selCourse" hidden></select>
-      <details class="manual">
+      <details class="manual admin-only">
         <summary class="soft">직접 파일 고르기 (시험용)</summary>
         <div class="row">
           <label class="file">영상 파일 고르기 <input id="videoFile" type="file" accept="video/*"></label>
@@ -106,7 +112,7 @@
     <button id="btnStart" class="primary big" disabled>출발!</button>
     <p id="pendingMsg" class="soft"></p>
 
-    <section class="log">
+    <section class="log admin-only">
       <div class="log-head">
         <h2>SYSTEM LOG</h2>
         <button id="clearLog" class="link">지우기</button>
@@ -220,7 +226,7 @@
   <script src="places.js?v=1"></script>
   <script src="hud.js?v=14"></script>
   <script src="avatar.js?v=1"></script>
-  <script src="quiz.js?v=4"></script>
-  <script src="ride.js?v=18"></script>
+  <script src="quiz.js?v=5"></script>
+  <script src="ride.js?v=19"></script>
 </body>
 </html>

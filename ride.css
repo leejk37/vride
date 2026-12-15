@@ -230,3 +230,10 @@ body:has(#scrRide.on) { max-width: none; padding: 0; overflow: hidden; }
 .g-disc-ring { fill: rgba(5, 7, 13, .92); stroke: rgba(124, 242, 255, .35); stroke-width: 2; }
 .g-num { fill: var(--lime); font: 900 38px var(--mono); text-anchor: middle; font-variant-numeric: tabular-nums; }
 .g-unit { fill: var(--soft); font: 700 13px var(--mono); text-anchor: middle; }
+
+/* 학생 화면에서는 관리 기능을 숨김 (admin.html로 열었을 때만 보임) */
+body:not(.admin) .admin-only { display: none !important; }
+.admin-bar { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; margin: 0 0 12px; padding: 10px 16px; font-size: 16px; background: rgba(255, 176, 32, .12); border: 1px solid var(--amber); color: var(--amber); }
+.admin-bar a { color: var(--ink); }
+.admin-bar .link { margin-left: auto; }
+body:has(#scrRide.on) .admin-bar { display: none !important; }

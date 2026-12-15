@@ -1,7 +1,20 @@
 // vride 라이딩: 기기 계정 로그인 → 학생 선택 → 트레이너 연결 → 영상 주행 → 구글 시트 저장
 // 블루투스 연결은 ble.js, 서버는 gas/Code.gs (구글 앱스스크립트)
 
-const TEST_MODE = new URLSearchParams(location.search).has('test');   // 주소 끝에 ?test → 처음부터 시뮬레이션 모드
+// 선생님 관리 화면: admin.html로 열면 이 탭에서만 관리 모드 (학생 화면에는 관리 기능이 안 보임)
+const ADMIN = (() => {
+  const q = new URLSearchParams(location.search);
+  try {
+    if (q.has('admin')) sessionStorage.setItem('vride.admin', '1');
+    return sessionStorage.getItem('vride.admin') === '1';
+  } catch (e) { return q.has('admin'); }
+})();
+document.body.classList.toggle('admin', ADMIN);
+if (new URLSearchParams(location.search).has('admin')) {   // 주소창에서 ?admin은 지워 깔끔하게 (관리 모드는 이 탭에 기억됨)
+  const u = new URL(location.href); u.searchParams.delete('admin');
+  history.replaceState(null, '', u.pathname + (u.search || '') + u.hash);
+}
+const TEST_MODE = ADMIN && new URLSearchParams(location.search).has('test');   // 관리 화면 주소 끝에 ?test → 처음부터 시뮬레이션 모드
 const $ = (id) => document.getElementById(id);
 
 const S = {
@@ -85,7 +98,7 @@ async function init() {
     const res = await api('init');
     Object.assign(S, { device: res.device, students: res.students, courses: res.courses, physics: res.physics, quizzes: res.quizzes === undefined ? null : res.quizzes });
     $('deviceInfo').textContent =
-      `${S.device.no}번 ${S.device.type}${S.device.model ? ' · ' + S.device.model : ''} · 파워 보정 ×${S.device.factor}`;
+      `${S.device.no}번 ${S.device.type}${S.device.model ? ' · ' + S.device.model : ''}` + (ADMIN ? ` · 파워 보정 ×${S.device.factor}` : '');
     log(`기기 계정 로그인: ${S.device.account} (${S.device.no}번)`);
     await loadFolder();
     fillCourses(); fillGrades(); fillMaps();
@@ -123,6 +136,7 @@ function setStatus(state, text) { $('status').dataset.state = state; $('statusTe
 
 // ═════════ 시뮬레이션 모드 (트레이너 없이) ═════════
 
+$('btnExitAdmin').onclick = () => { try { sessionStorage.removeItem('vride.admin'); } catch (e) {} location.replace('./'); };
 $('btnSim').onclick = () => setSim(!S.sim);
 function setSim(on) {
   S.sim = on;
@@ -233,6 +247,14 @@ async function renderRoutes() {
     else v = idx.has(c.videoFile.toLowerCase()) ? '<span class="ok">영상 ✓</span>' : `<span class="bad">폴더에 ${esc(c.videoFile)} 없음</span>`;
     const g = c.hasGps ? '<span class="ok">GPS ✓</span>' : c.gradeUrl ? '경사자료' : '<span class="soft">GPS 없음</span>';
     const on = S.course && S.course.id === c.id ? ' on' : '';
+    if (!ADMIN) {   // 학생 화면: 준비됐는지만 쉬운 말로
+      const ready = c.videoFile ? (idx ? idx.has(c.videoFile.toLowerCase()) : null) : !!c.videoUrl;
+      const st = ready === true ? '<span class="ok">준비 완료 ✓</span>'
+        : ready === null && S.dir ? '<span class="soft">눌러서 준비하기</span>'
+        : '<span class="bad">준비 중이에요 · 선생님께 알려 주세요</span>';
+      return `<div class="route${on}" role="button" tabindex="0" data-id="${esc(c.id)}"><b>${esc(c.name)}</b>` +
+        `<span class="soft">${c.distance ? fmtDist(c.distance) : ''}</span><span>${st}</span></div>`;
+    }
     return `<div class="route${on}" role="button" tabindex="0" data-id="${esc(c.id)}"><b>${esc(c.name)}</b>` +
       `<span class="soft">${c.distance ? fmtDist(c.distance) : ''}</span><span>${v} · ${g}</span>${put}</div>`;
   }).join('') || '<p class="soft">이 맵에는 루트가 없습니다.</p>';
@@ -450,8 +472,9 @@ async function useVideoFile(f, seq) {
     S.extracting = false;
     pickVideo(); checkReady();
     log(`영상 재생 불가(${play.why}): ${f.name}`, true);
-    $('courseMsg').innerHTML = `<span class="bad">이 컴퓨터에서는 「${f.name.replace(/[<>&"]/g, '')}」 영상을 재생할 수 없어요.</span><br>` +
-      '고프로 원본(HEVC)이라면 <b>H.264(MP4)로 변환한 뒤</b> 다시 골라 주세요.';
+    $('courseMsg').innerHTML = ADMIN
+      ? `<span class="bad">이 컴퓨터에서는 「${f.name.replace(/[<>&"]/g, '')}」 영상을 재생할 수 없어요.</span><br>고프로 원본(HEVC)이라면 <b>H.264(MP4)로 변환한 뒤</b> 다시 골라 주세요.`
+      : '<span class="bad">이 컴퓨터에서 영상을 열 수 없어요. 선생님께 알려 주세요.</span>';
     return;
   }
   if (play.why === 'timeout') log('영상 확인이 오래 걸려 그냥 진행합니다. 주행 화면에 영상이 안 나오면 H.264로 변환해 주세요.');
@@ -590,13 +613,18 @@ function showCourseInfo() {
   const t = track(), msg = $('courseMsg');
   if (t !== S.placesFor) { S.placesFor = t; Places.prepare(t, log); }   // 코스를 따라 마을 이름을 미리 찾아 둠
   if (!S.course) { msg.textContent = ''; return; }
-  if (t) {
+  if (t && !ADMIN) {
+    const n = Quiz.count(S.quizzes, t);
+    msg.innerHTML = `<span class="ok">코스 길이 ${fmtDist(t.length)} · 오르막 ${Math.round(t.gain)} m</span>` + (n ? ` · 마을 퀴즈 ${n}문제` : '');
+  } else if (t) {
     const src = t === S.gpsTrack ? '영상 GPS' : t === S.csvTrack ? 'GPS 파일' : '코스 자료';
     msg.innerHTML = `<span class="ok">${src}: ${fmtDist(t.length)} · 오르막 ${Math.round(t.gain)} m · 가장 가파른 곳 ${t.maxGrade.toFixed(1)}%</span>` +
       (t.hasTime ? ' · 영상을 GPS 시간에 맞춰 재생' : '') +
       `<br>${Quiz.describe(S.quizzes, t)}`;
   } else if (S.course.distance) {
     msg.textContent = `경로 정보가 없어 평지 ${fmtDist(S.course.distance)}로 달립니다.`;
+  } else if (!ADMIN) {
+    msg.innerHTML = '<span class="bad">이 코스는 아직 준비 중이에요. 선생님께 알려 주세요.</span>';
   } else {
     msg.innerHTML = '<span class="bad">고프로 영상(GPS 포함)이나 GPS 파일을 고르거나, 코스 시트에 거리(m)를 입력해 주세요.</span>';
   }

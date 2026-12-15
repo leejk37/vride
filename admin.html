@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <title>vride 선생님 관리 화면</title>
+  <meta name="robots" content="noindex">
+  <script>
+    // 선생님 관리 화면: 이 탭에 관리 모드를 켜고 앱으로 이동 (탭을 닫으면 학생 화면으로 돌아감)
+    try { sessionStorage.setItem('vride.admin', '1'); } catch (e) {}
+    var q = location.search ? location.search + '&admin' : '?admin';
+    location.replace('./' + q);
+  </script>
+</head>
+<body>
+  <p>관리 화면으로 이동하는 중… 이동하지 않으면 <a href="./?admin">여기</a>를 누르세요.</p>
+</body>
+</html>

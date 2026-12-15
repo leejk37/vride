@@ -119,6 +119,10 @@ const Quiz = (() => {
     show(q);
   }
 
-  return { prepare, describe, check, close, spots, nextSpot, preview, onAnswer: (fn) => { onAnswer = fn; },
+  function count(quizzes, track) {
+    if (!quizzes || !quizzes.length || !track || !track.hasMap) return 0;
+    return analyze(quizzes, track).filter((x) => x.onCourse).length;
+  }
+  return { prepare, describe, count, check, close, spots, nextSpot, preview, onAnswer: (fn) => { onAnswer = fn; },
     result: () => result, count: () => triggers.length };
 })();
