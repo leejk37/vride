@@ -174,7 +174,7 @@ body:has(#scrRide.on) { max-width: none; padding: 0; overflow: hidden; }
 #hGrade { min-width: 3.6ch; }
 #hLeft { min-width: 6.5ch; }
 .hm-row small { display: inline-block; min-width: 2.6em; text-align: left; }
-.hud-power { width: 330px; }
+.hud-power { width: max-content; min-width: 330px; }   /* 칸이 넘쳐 W/KG가 잘리지 않게 내용만큼 넓힘 */
 
 /* 화면 크기에 맞추기: 세 패널(파워·주행 정보·지도)을 같은 비율로 줄여 겹치지 않게 — 비율과 위치는 hud.js의 fitHud()가 계산 */
 .hud-power { transform: scale(var(--hud-s, 1)); transform-origin: top left; }
