@@ -124,6 +124,12 @@ body:has(#scrRide.on) { max-width: none; padding: 0; overflow: hidden; }
 #hProfile .quiz-tick.no .quiz-tick-dot { fill: #9AA1AE; }
 .maptype-btn { position: absolute; right: 10px; top: 10px; z-index: 600; padding: 6px 10px; font: 700 14px "Noto Sans KR", system-ui, sans-serif; color: var(--ink); background: rgba(5, 7, 13, .82); border: 1px solid var(--line); cursor: pointer; }
 .maptype-btn:hover { border-color: var(--cyan); }
+.mapview-btn { display: block; margin: 0 0 8px auto; padding: 6px 12px; font: 700 15px "Noto Sans KR", system-ui, sans-serif; color: var(--ink); background: rgba(5, 7, 13, .82); border: 1px solid var(--line); clip-path: none; cursor: pointer; }
+.mapview-btn:hover { border-color: var(--cyan); }
+.hud-map[data-view="elev"] #hMapBox { display: none; }
+.hud-map[data-view="min"] { width: auto; padding: 8px; }
+.hud-map[data-view="min"] > :not(.mapview-btn) { display: none; }
+.hud-map[data-view="min"] .mapview-btn { margin: 0; font-size: 17px; padding: 10px 16px; }
 .nextquiz-chip { position: absolute; left: 10px; bottom: 10px; z-index: 500; padding: 5px 12px; background: rgba(5, 7, 13, .82); color: var(--ink); font-size: 16px; font-weight: 700; border-left: 3px solid #FFC93C; }
 .nextquiz-chip b { display: inline-grid; place-items: center; width: 22px; height: 22px; margin-right: 4px; border-radius: 50%; background: #FFC93C; color: #05070D; font-family: var(--mono); }
 

@@ -199,5 +199,31 @@ const HUD = (() => {
     }
   }
 
-  return { setup, update, setQuizSpots, quizDone, mapTypes, currentBase, setBase, nextBase };
+  // ── 지도 보이기·숨기기: 지도+고도 → 고도만 → 모두 숨김(작은 버튼만) → 다시 처음. 버튼이나 키보드 H, PC에 기억 ──
+  const VIEWS = ['full', 'elev', 'min'];
+  const VIEW_LABEL = { full: '지도 숨기기', elev: '모두 숨기기', min: '🗺 지도 보기' };
+  function setView(v) {
+    if (!VIEWS.includes(v)) v = 'full';
+    try { localStorage.setItem('vride.mapView', v); } catch (e) {}
+    const box = document.getElementById('hudMap'), btn = document.getElementById('hMapView');
+    if (box) box.dataset.view = v;
+    if (btn) btn.textContent = VIEW_LABEL[v];
+    if (v === 'full' && map) setTimeout(() => map.invalidateSize(), 50);   // 다시 보일 때 지도 크기 맞추기
+    return v;
+  }
+  function nextView() {
+    const box = document.getElementById('hudMap');
+    const cur = box ? box.dataset.view : 'full';
+    return setView(VIEWS[(VIEWS.indexOf(cur) + 1) % VIEWS.length]);
+  }
+  {
+    let v = 'full';
+    try { v = localStorage.getItem('vride.mapView') || 'full'; } catch (e) {}
+    setView(v);
+    const btn = document.getElementById('hMapView');
+    if (btn) btn.onclick = nextView;
+    document.addEventListener('keydown', (e) => { if ((e.key === 'h' || e.key === 'H') && document.querySelector('#scrRide.on')) nextView(); });
+  }
+
+  return { setup, update, setQuizSpots, quizDone, mapTypes, currentBase, setBase, nextBase, setView, nextView };
 })();

@@ -13,7 +13,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Noto+Sans+KR:wght@400;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css?v=4">
   <link rel="stylesheet" href="lib/leaflet/leaflet.css">
-  <link rel="stylesheet" href="ride.css?v=20">
+  <link rel="stylesheet" href="ride.css?v=21">
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
@@ -144,7 +144,8 @@
     </div>
 
     <!-- 오른쪽 위: 미니맵과 고도 -->
-    <div class="hud-map">
+    <div class="hud-map" id="hudMap" data-view="full">
+      <button id="hMapView" class="mapview-btn" type="button" title="지도 보이기·숨기기 (키보드 H)">지도 숨기기</button>
       <div id="hMapBox"><div id="hMap"></div><div id="hPlace" class="place-chip" hidden>📍 <span id="hPlaceName"></span></div>
         <button id="hMapType" class="maptype-btn" type="button">🗺 지도</button>
         <div id="hNextQuiz" class="nextquiz-chip" hidden><b>?</b> 다음 퀴즈 · <span id="hNextQuizText"></span></div></div>
@@ -202,7 +203,7 @@
   <script src="course.js?v=2"></script>
   <script src="lib/leaflet/leaflet.js"></script>
   <script src="places.js?v=1"></script>
-  <script src="hud.js?v=8"></script>
+  <script src="hud.js?v=9"></script>
   <script src="avatar.js?v=1"></script>
   <script src="quiz.js?v=4"></script>
   <script src="ride.js?v=18"></script>
