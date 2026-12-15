@@ -150,6 +150,7 @@ const HUD = (() => {
   // 0.25초마다
   function update(v) {
     fitHud();
+    setGauge(v.power);
     $('hPower').textContent = Math.round(v.power);
     $('hWkg').textContent = v.wkg.toFixed(1);
     $('hCad').textContent = v.cad == null ? '--' : Math.round(v.cad);
@@ -226,6 +227,64 @@ const HUD = (() => {
     const btn = document.getElementById('hMapView');
     if (btn) btn.onclick = nextView;
     document.addEventListener('keydown', (e) => { if ((e.key === 'h' || e.key === 'H') && document.querySelector('#scrRide.on')) nextView(); });
+  }
+
+  // ── 아날로그 파워 계기판: 반원 0~400 W (넘으면 600 W까지 눈금이 늘어남), 색 띠 100 W마다, 바늘은 부드럽게 ──
+  // 계기판(파워 패널)을 누르면 바늘 ↔ 숫자 계기판, PC에 기억 (vride.pwStyle)
+  const G = { cx: 150, cy: 150, r: 118, max: 0 };
+  const BANDS = [[0, 100, '#4DA3FF'], [100, 200, '#B6FF3B'], [200, 300, '#FFB020'], [300, Infinity, '#FF4D5E']];
+  const gAng = (w) => Math.PI * (1 - Math.min(Math.max(w, 0), G.max) / G.max);   // 왼쪽 0 W → 오른쪽 최대
+  const gPt = (w, r) => [G.cx + r * Math.cos(gAng(w)), G.cy - r * Math.sin(gAng(w))];
+  function buildGauge(max) {
+    G.max = max;
+    const bands = $('gBands'), ticks = $('gTicks');
+    if (!bands || !ticks) return;
+    bands.innerHTML = ''; ticks.innerHTML = '';
+    for (const [a, b0, col] of BANDS) {
+      const b = Math.min(b0, max);
+      if (a >= max) break;
+      const [x1, y1] = gPt(a, G.r), [x2, y2] = gPt(b, G.r);
+      bands.append(svgEl('path', { d: `M${x1.toFixed(1)},${y1.toFixed(1)} A${G.r},${G.r} 0 0 1 ${x2.toFixed(1)},${y2.toFixed(1)}`, stroke: col, class: 'g-band' }));
+    }
+    for (let w = 0; w <= max; w += 25) {
+      const major = w % 100 === 0, [x1, y1] = gPt(w, G.r - 12), [x2, y2] = gPt(w, G.r - (major ? 26 : 19));
+      ticks.append(svgEl('line', { x1: x1.toFixed(1), y1: y1.toFixed(1), x2: x2.toFixed(1), y2: y2.toFixed(1), class: major ? 'g-tick major' : 'g-tick' }));
+      if (major) {
+        const [tx, ty] = gPt(w, G.r - 40);
+        const t = svgEl('text', { x: tx.toFixed(1), y: (ty + 5).toFixed(1), class: 'g-label' });
+        t.textContent = w;
+        ticks.append(t);
+      }
+    }
+  }
+  let gShown = -1;
+  function setGauge(power) {
+    if (!document.getElementById('hudPower') || !document.getElementById('hudPower').classList.contains('analog')) return;
+    const p = Math.max(0, power || 0);
+    if (!G.max || (p > G.max * 0.95 && G.max < 600)) buildGauge(p > 380 ? 600 : 400);
+    const w = Math.round(p);
+    if (w === gShown) return;
+    gShown = w;
+    $('gNeedle').style.transform = `rotate(${(-90 + 180 * Math.min(p, G.max) / G.max).toFixed(1)}deg)`;
+    $('gPower').textContent = w;
+    const band = BANDS.find(([a, b]) => p >= a && p < b) || BANDS[0];
+    $('gPower').style.fill = band[2];
+  }
+  function setPwStyle(st) {
+    const el = document.getElementById('hudPower');
+    if (!el) return;
+    el.classList.toggle('analog', st !== 'digital');
+    try { localStorage.setItem('vride.pwStyle', st); } catch (e) {}
+    gShown = -1;
+    if (st !== 'digital') { buildGauge(400); setGauge(Number($('hPower').textContent) || 0); }
+    fitKey = ''; setTimeout(() => fitHud(true), 0);
+  }
+  {
+    let st = 'analog';
+    try { st = localStorage.getItem('vride.pwStyle') || 'analog'; } catch (e) {}
+    const el = document.getElementById('hudPower');
+    if (el) el.onclick = () => setPwStyle(el.classList.contains('analog') ? 'digital' : 'analog');
+    setPwStyle(st);
   }
 
   // ── 패널 하나씩 보이기·숨기기: 아래 「보기」 줄의 버튼 (파워·속도·거리·아바타·지도), PC에 기억 ──

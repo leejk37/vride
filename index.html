@@ -13,7 +13,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Noto+Sans+KR:wght@400;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css?v=4">
   <link rel="stylesheet" href="lib/leaflet/leaflet.css">
-  <link rel="stylesheet" href="ride.css?v=26">
+  <link rel="stylesheet" href="ride.css?v=28">
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
@@ -123,7 +123,15 @@
     <div id="avatar" class="avatar"></div>
 
     <!-- 왼쪽 위: 파워 패널 -->
-    <div class="hud-power">
+    <div class="hud-power" id="hudPower" title="누르면 바늘 계기판 ↔ 숫자 계기판">
+      <svg id="pwGauge" class="pw-gauge" viewBox="0 0 300 172" aria-hidden="true">
+        <g id="gBands"></g><g id="gTicks"></g>
+        <g id="gNeedle" class="g-needle"><polygon points="145,104 155,104 150,40"/></g>
+        <path d="M98,172 A52,52 0 0 1 202,172 Z" class="g-disc"/>
+        <circle cx="150" cy="150" r="52" class="g-disc-ring"/>
+        <text id="gPower" x="150" y="150" class="g-num">0</text>
+        <text x="150" y="167" class="g-unit">W</text>
+      </svg>
       <div class="pw-main"><span class="ico">⚡</span><b id="hPower">0</b><small>W</small></div>
       <div class="pw-sub">
         <span class="cad"><b id="hCad">--</b><small>RPM</small></span>
@@ -210,7 +218,7 @@
   <script src="course.js?v=2"></script>
   <script src="lib/leaflet/leaflet.js"></script>
   <script src="places.js?v=1"></script>
-  <script src="hud.js?v=12"></script>
+  <script src="hud.js?v=14"></script>
   <script src="avatar.js?v=1"></script>
   <script src="quiz.js?v=4"></script>
   <script src="ride.js?v=18"></script>

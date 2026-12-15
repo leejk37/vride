@@ -213,3 +213,20 @@ body:has(#scrRide.on) { max-width: none; padding: 0; overflow: hidden; }
 .view-chip { padding: 6px 12px; font-size: 14px; font-weight: 700; color: var(--soft); background: rgba(5, 7, 13, .7); border: 1px solid var(--line); clip-path: none; }
 .view-chip.on { color: #021018; background: var(--cyan); border-color: var(--cyan); }
 #scrRide.hide-power .hud-power, #scrRide.hide-main .hud-main, #scrRide.hide-avatar .avatar { display: none; }
+
+/* 아날로그 파워 계기판 (파워 패널을 누르면 숫자 계기판과 번갈아) */
+.hud-power { cursor: pointer; }
+.pw-gauge { display: none; width: 300px; height: 172px; margin: 0 auto 2px; overflow: hidden; }
+.hud-power.analog .pw-gauge { display: block; }
+.hud-power.analog .pw-main { display: none; }
+.hud-power.analog .pw-sub { justify-content: center; }
+.g-band { fill: none; stroke-width: 12; opacity: .9; }
+.g-tick { stroke: rgba(230, 247, 255, .55); stroke-width: 2; }
+.g-tick.major { stroke: var(--ink); stroke-width: 3; }
+.g-label { fill: var(--soft); font: 700 14px var(--mono); text-anchor: middle; }
+.g-needle { transform-box: view-box; transform-origin: 150px 150px; transition: transform .35s cubic-bezier(.3, 1.4, .5, 1); }
+.g-needle polygon { fill: #fff; filter: drop-shadow(0 0 6px rgba(0, 229, 255, .8)); }
+.g-disc { fill: none; }
+.g-disc-ring { fill: rgba(5, 7, 13, .92); stroke: rgba(124, 242, 255, .35); stroke-width: 2; }
+.g-num { fill: var(--lime); font: 900 38px var(--mono); text-anchor: middle; font-variant-numeric: tabular-nums; }
+.g-unit { fill: var(--soft); font: 700 13px var(--mono); text-anchor: middle; }
