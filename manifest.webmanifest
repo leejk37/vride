@@ -1,0 +1,19 @@
+{
+  "name": "청평초 가상라이딩",
+  "short_name": "가상라이딩",
+  "description": "우리 마을 실사 영상을 스마트 트레이너로 달리는 청평초 가상라이딩",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "landscape",
+  "background_color": "#05070D",
+  "theme_color": "#05070D",
+  "lang": "ko",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

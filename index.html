@@ -4,12 +4,16 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>vride · 청평초 가상라이딩</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#05070D">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Noto+Sans+KR:wght@400;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css?v=4">
   <link rel="stylesheet" href="lib/leaflet/leaflet.css">
-  <link rel="stylesheet" href="ride.css?v=19">
+  <link rel="stylesheet" href="ride.css?v=20">
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
@@ -22,6 +26,7 @@
         <p class="eyebrow">VRIDE // LOGIN</p>
         <h1>청평초 가상라이딩</h1>
       </div>
+          <button id="btnInstall" class="secondary" hidden>앱으로 설치</button>
     </header>
     <section id="support" class="notice" hidden></section>
     <div class="panel">
@@ -76,6 +81,7 @@
         </div>
         <div class="row">
           <label class="file">GPS 파일 고르기 (CSV) <input id="gpsFile" type="file" accept=".csv,.txt"></label>
+          <input id="putFile" type="file" accept="video/*" hidden>
           <span id="gpsName" class="soft"></span>
           <span class="soft">· 변환한 영상처럼 GPS가 없는 영상일 때</span>
         </div>
@@ -199,6 +205,6 @@
   <script src="hud.js?v=8"></script>
   <script src="avatar.js?v=1"></script>
   <script src="quiz.js?v=4"></script>
-  <script src="ride.js?v=17"></script>
+  <script src="ride.js?v=18"></script>
 </body>
 </html>

@@ -28,6 +28,9 @@ select:focus { outline: 1px solid var(--cyan); }
 .route { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; text-align: left; padding: 14px 16px; background: #0A1220; border: 1px solid var(--line); color: var(--ink); cursor: pointer; font-size: 15px; clip-path: none; }
 .route b { font-size: 19px; }
 .route:hover { border-color: var(--cyan); }
+.route:focus-visible { outline: 2px solid var(--cyan); }
+.route-acts { display: flex; gap: 8px; margin-top: 4px; }
+.mini { padding: 6px 12px; font-size: 14px; }
 .route.on { border-color: var(--lime); box-shadow: 0 0 0 1px var(--lime) inset; }
 .manual { margin-top: 14px; }
 .manual summary { cursor: pointer; margin-bottom: 10px; }

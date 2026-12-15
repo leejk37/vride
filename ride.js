@@ -9,7 +9,7 @@ const S = {
   device: null, students: [], courses: [], physics: null,
   student: null, body: null, course: null, videoUrl: null, localVideo: null,
   gpsTrack: null, csvTrack: null, csvSpan: 0, csvAuto: false, jsonTrack: null, extracting: false, loadingGps: false,
-  dir: null, loadSeq: 0,             // dir: 이 PC의 영상 폴더(크롬이 기억), loadSeq: 루트를 바꿔 누를 때 앞 작업 무시용
+  dir: null, loadSeq: 0, opfs: false, putting: false, putFor: null,             // dir: 이 PC의 영상 폴더(크롬이 기억), loadSeq: 루트를 바꿔 누를 때 앞 작업 무시용
   ride: null, timer: null, wake: null,
   sim: false, simPower: 120,          // 시뮬레이션 모드: 트레이너 대신 화면에서 파워를 정함
 };
@@ -218,23 +218,33 @@ async function renderRoutes() {
   const w = $('selWorld').value, box = $('routeList');
   if (!w) { box.innerHTML = '<p class="soft">맵을 먼저 골라 주세요.</p>'; return; }
   const list = S.courses.filter((c) => (c.world || '기타') === w);
-  const idx = await folderIndex(false);   // 허용 창 없이 볼 수 있을 때만 영상 유무 표시
+  const idx = S.opfs ? await opfsIndex() : await folderIndex(false);   // 허용 창 없이 볼 수 있을 때만 영상 유무 표시
   box.innerHTML = list.map((c) => {
-    let v;
+    let v, put = '';
     if (!c.videoFile) v = c.videoUrl ? '영상 주소 사용' : '<span class="bad">코스 시트에 영상파일 이름 없음</span>';
+    else if (S.opfs) {
+      const has = idx && idx.has(c.videoFile.toLowerCase());
+      v = has ? '<span class="ok">영상 ✓</span>' : '<span class="bad">이 기기에 영상 없음</span>';
+      put = `<span class="route-acts"><button class="mini" data-put="${esc(c.id)}">${has ? '영상 바꾸기' : '⬇ 이 기기에 영상 넣기'}</button>` +
+        (has ? `<button class="mini" data-del="${esc(c.id)}">지우기</button>` : '') + '</span>';
+    }
     else if (!S.dir) v = '<span class="bad">영상 폴더 지정 필요</span>';
     else if (!idx) v = '<span class="soft">누르면 폴더 허용 창이 떠요</span>';
     else v = idx.has(c.videoFile.toLowerCase()) ? '<span class="ok">영상 ✓</span>' : `<span class="bad">폴더에 ${esc(c.videoFile)} 없음</span>`;
     const g = c.hasGps ? '<span class="ok">GPS ✓</span>' : c.gradeUrl ? '경사자료' : '<span class="soft">GPS 없음</span>';
     const on = S.course && S.course.id === c.id ? ' on' : '';
-    return `<button class="route${on}" data-id="${esc(c.id)}"><b>${esc(c.name)}</b>` +
-      `<span class="soft">${c.distance ? fmtDist(c.distance) : ''}</span><span>${v} · ${g}</span></button>`;
+    return `<div class="route${on}" role="button" tabindex="0" data-id="${esc(c.id)}"><b>${esc(c.name)}</b>` +
+      `<span class="soft">${c.distance ? fmtDist(c.distance) : ''}</span><span>${v} · ${g}</span>${put}</div>`;
   }).join('') || '<p class="soft">이 맵에는 루트가 없습니다.</p>';
 }
+$('routeList').onkeydown = (e) => { if (e.key === 'Enter' && e.target.classList.contains('route')) e.target.click(); };
 $('routeList').onclick = async (e) => {
+  const put = e.target.closest('[data-put]'), del = e.target.closest('[data-del]');
+  if (put) { S.putFor = S.courses.find((c) => c.id === put.dataset.put); $('putFile').value = ''; $('putFile').click(); return; }
+  if (del) { opfsDelete(S.courses.find((c) => c.id === del.dataset.del)); return; }
   const b = e.target.closest('.route');
-  if (!b) return;
-  await folderIndex(true);   // 버튼을 누른 순간이라 폴더 허용 창을 띄울 수 있음
+  if (!b || S.putting) return;
+  if (!S.opfs) await folderIndex(true);   // 버튼을 누른 순간이라 폴더 허용 창을 띄울 수 있음
   $('selCourse').value = b.dataset.id;
   loadCourse();
 };
@@ -258,7 +268,12 @@ function idb(mode, key, val) {
 async function loadFolder() {
   if (!window.showDirectoryPicker) {
     $('btnFolder').hidden = true;
-    $('folderName').textContent = '이 브라우저는 영상 폴더 기억을 지원하지 않아요. 아래 「직접 파일 고르기」를 쓰세요.';
+    if (navigator.storage && navigator.storage.getDirectory) {
+      S.opfs = true;   // 태블릿: 영상을 크롬 안 저장 공간에 넣어 두고 씀
+      $('folderName').textContent = '이 기기: 루트 카드의 「이 기기에 영상 넣기」로 처음 한 번 영상을 넣어 두면 다음부터 자동으로 열려요.';
+    } else {
+      $('folderName').textContent = '이 브라우저는 영상 기억을 지원하지 않아요. 아래 「직접 파일 고르기」를 쓰세요.';
+    }
     return;
   }
   try { S.dir = (await idb('get', 'videoDir')) || null; } catch (e) { S.dir = null; }
@@ -326,6 +341,14 @@ async function loadCourse() {
   checkReady();
 }
 async function autoVideo(seq) {
+  if (S.opfs) {
+    const idx = await opfsIndex();
+    if (seq !== S.loadSeq) return;
+    const h = idx && idx.get(S.course.videoFile.toLowerCase());
+    if (!h) { log('이 기기에 영상이 없어요. 루트 카드의 「이 기기에 영상 넣기」를 눌러 주세요.', true); return; }
+    await useVideoFile(await h.getFile(), seq);
+    return;
+  }
   const idx = await folderIndex(false);
   if (seq !== S.loadSeq) return;
   if (!idx) { log(S.dir ? '영상 폴더 허용이 필요해요. 루트 카드를 다시 눌러 「허용」을 골라 주세요.' : '「영상 폴더 지정」을 먼저 눌러 주세요.', true); return; }
@@ -333,6 +356,69 @@ async function autoVideo(seq) {
   if (!h) { log(`영상 폴더(${S.dir.name})에 ${S.course.videoFile} 파일이 없습니다. USB로 복사해 주세요.`, true); return; }
   await useVideoFile(await h.getFile(), seq);
 }
+// ─── 태블릿: 크롬 안 저장 공간(기기 안, 이 사이트 전용)에 영상 넣어 두기 ───
+async function opfsIndex() {
+  try {
+    const root = await navigator.storage.getDirectory(), idx = new Map();
+    for await (const [name, h] of root.entries()) if (h.kind === 'file') idx.set(name.toLowerCase(), h);
+    return idx;
+  } catch (e) { log('기기 저장 공간을 읽지 못했습니다: ' + e.message, true); return null; }
+}
+$('putFile').onchange = async () => {
+  const f = $('putFile').files[0], c = S.putFor;
+  if (!f || !c) return;
+  S.putting = true; checkReady();
+  const name = c.videoFile;
+  try {
+    const url = URL.createObjectURL(f);
+    const play = await checkPlayable(url);
+    URL.revokeObjectURL(url);
+    if (!play.ok) throw new Error('이 기기에서 재생할 수 없는 영상이에요. H.264(MP4)로 변환한 영상을 골라 주세요.');
+    const est = navigator.storage.estimate ? await navigator.storage.estimate() : null;
+    const root = await navigator.storage.getDirectory();
+    let old = 0;
+    try { old = (await (await root.getFileHandle(name)).getFile()).size; } catch (e) {}
+    if (est && est.quota - est.usage + old < f.size * 1.02)
+      throw new Error(`기기 공간이 모자라요 (필요 ${(f.size / 1e9).toFixed(1)} GB, 남은 공간 ${((est.quota - est.usage) / 1e9).toFixed(1)} GB).`);
+    if (navigator.storage.persist) navigator.storage.persist().catch(() => {});   // 크롬이 공간 정리할 때 지우지 않게 요청
+    const w = await (await root.getFileHandle(name, { create: true })).createWritable();
+    let done = 0, last = 0;
+    const counter = new TransformStream({
+      transform(chunk, ctl) {
+        done += chunk.byteLength;
+        const pct = Math.floor(done / f.size * 100);
+        if (pct !== last) { last = pct; $('courseMsg').textContent = `「${c.name}」 영상을 이 기기에 넣는 중… ${pct}%`; }
+        ctl.enqueue(chunk);
+      }
+    });
+    await f.stream().pipeThrough(counter).pipeTo(w);
+    log(`이 기기에 영상을 넣었습니다: ${c.name} (${(f.size / 1e9).toFixed(2)} GB)`);
+    $('courseMsg').textContent = `영상을 넣었어요. 「${c.name}」 카드를 눌러 시작하세요.`;
+  } catch (e) {
+    try { const root = await navigator.storage.getDirectory(); const fh = await root.getFileHandle(name); if ((await fh.getFile()).size < f.size) await root.removeEntry(name); } catch (_) {}
+    log('영상 넣기 실패: ' + e.message, true);
+    $('courseMsg').innerHTML = `<span class="bad">${esc(e.message)}</span>`;
+  }
+  S.putting = false;
+  renderRoutes(); checkReady();
+};
+async function opfsDelete(c) {
+  if (!c || !confirm(`「${c.name}」 영상을 이 기기에서 지울까요? (다시 넣을 수 있어요)`)) return;
+  try {
+    if (S.localVideo && S.localVideo.auto && S.course && S.course.id === c.id) { URL.revokeObjectURL(S.localVideo.url); S.localVideo = null; pickVideo(); }
+    await (await navigator.storage.getDirectory()).removeEntry(c.videoFile);
+    log(`이 기기에서 영상을 지웠습니다: ${c.name}`);
+  } catch (e) { log('지우기 실패: ' + e.message, true); }
+  renderRoutes(); showCourseInfo(); checkReady();
+}
+
+// ─── 앱으로 설치 (홈 화면 아이콘) ───
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch((e) => console.warn('서비스 워커', e));
+let installEvt = null;
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; $('btnInstall').hidden = false; });
+window.addEventListener('appinstalled', () => { $('btnInstall').hidden = true; log('앱으로 설치했습니다. 홈 화면의 「가상라이딩」 아이콘으로 여세요.'); });
+$('btnInstall').onclick = async () => { if (!installEvt) return; installEvt.prompt(); await installEvt.userChoice; installEvt = null; $('btnInstall').hidden = true; };
+
 async function autoGps(seq) {
   S.loadingGps = true; checkReady();
   try {
@@ -518,7 +604,7 @@ function showCourseInfo() {
 
 function checkReady() {
   const trainerOk = S.sim || BLE.trainerOn();
-  $('btnStart').disabled = !(trainerOk && S.course && courseLen() > 0 && S.videoUrl && !S.extracting && !S.loadingGps && S.student && S.body);
+  $('btnStart').disabled = !(trainerOk && S.course && courseLen() > 0 && S.videoUrl && !S.extracting && !S.loadingGps && !S.putting && S.student && S.body);
 }
 
 // ═════════ 라이딩 ═════════
