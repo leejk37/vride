@@ -1,0 +1,87 @@
+# GAS 배포 (자동)
+# main 의 gas/ 가 바뀌면 앱스스크립트에 코드를 올리고, 기존 웹앱 주소 그대로 새 버전을 배포합니다.
+# 손으로 다시 배포하려면: Actions → "GAS 배포" → Run workflow
+# 준비: gas/.clasp.json(스크립트 ID)와 저장소 Secrets 의 CLASPRC_JSON(학교 계정 clasp 로그인 파일). 둘 중 하나라도 없으면 건너뜁니다.
+# 안전장치: 편집기의 appsscript.json(웹앱 설정·권한)은 그대로 쓰고, 편집기에만 있는 파일이 있으면 지우지 않고 멈춥니다.
+# 주의: 이 뒤로 GS는 저장소에서만 고칩니다. 편집기에서 고친 내용은 다음 배포 때 덮어써집니다.
+name: GAS 배포
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'gas/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gas
+  cancel-in-progress: false
+
+env:
+  # vride 웹앱 배포 ID (config.js 의 GAS_URL 안에 있는 값과 같음)
+  DEPLOYMENT_ID: AKfycbzm1xzxnosu5B3BnzFk6v1woo82B81jRlZBBM67aSD2UbBCiggj3BQEOMh_gWPDcw3_
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 준비 확인
+        id: chk
+        env:
+          CLASPRC: ${{ secrets.CLASPRC_JSON }}
+        run: |
+          if [ -f gas/.clasp.json ] && [ -n "$CLASPRC" ]; then echo "ok=true" >> "$GITHUB_OUTPUT"
+          else echo "ok=false" >> "$GITHUB_OUTPUT"; echo "건너뜀: gas/.clasp.json 또는 Secrets CLASPRC_JSON 이 없습니다." >> "$GITHUB_STEP_SUMMARY"; fi
+
+      - uses: actions/setup-node@v4
+        if: steps.chk.outputs.ok == 'true'
+        with:
+          node-version: 20
+
+      - name: clasp 설치 (Cloud Shell과 같은 버전)
+        if: steps.chk.outputs.ok == 'true'
+        run: npm install -g @google/clasp@3.4.1
+
+      - name: 학교 계정 인증 복원
+        if: steps.chk.outputs.ok == 'true'
+        env:
+          CLASPRC: ${{ secrets.CLASPRC_JSON }}
+        run: |
+          printf '%s' "$CLASPRC" > ~/.clasprc.json
+          chmod 600 ~/.clasprc.json
+
+      - name: 편집기 코드 받아서 저장소 코드와 합치기
+        if: steps.chk.outputs.ok == 'true'
+        run: |
+          mkdir -p /tmp/gas && cp gas/.clasp.json /tmp/gas/
+          cd /tmp/gas && clasp pull --force
+          extra=""
+          for f in *.gs *.js *.html; do
+            [ -e "$f" ] || continue
+            [ -e "$GITHUB_WORKSPACE/gas/$f" ] || extra="$extra $f"
+          done
+          if [ -n "$extra" ]; then
+            echo "### 멈춤: 편집기에만 있는 파일이 있습니다:$extra" >> "$GITHUB_STEP_SUMMARY"
+            echo "저장소 gas/ 에 같은 이름으로 옮기거나(Code.gs와 이름이 다르면 맞추기) 편집기에서 지운 뒤 다시 실행하세요." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          cp "$GITHUB_WORKSPACE"/gas/*.gs .
+          [ -f "$GITHUB_WORKSPACE/gas/appsscript.json" ] && cp "$GITHUB_WORKSPACE/gas/appsscript.json" . || true
+          ls -la
+
+      - name: 코드 올리기
+        if: steps.chk.outputs.ok == 'true'
+        working-directory: /tmp/gas
+        run: clasp push --force
+
+      - name: 같은 웹앱 주소로 재배포
+        if: steps.chk.outputs.ok == 'true'
+        working-directory: /tmp/gas
+        run: |
+          clasp redeploy "$DEPLOYMENT_ID" --description "auto ${GITHUB_SHA::7}"
+          echo "배포 완료: ${GITHUB_SHA::7}" >> "$GITHUB_STEP_SUMMARY"

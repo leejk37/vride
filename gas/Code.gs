@@ -64,26 +64,20 @@ function verifyToken_(idToken, config) {
 
 /* ───────── 동작 ───────── */
 
-// 루트를 고르면: 코스 시트 「GPS파일」 칸의 드라이브 파일(고프로 원본에서 뽑은 CSV)을 글자로 보냅니다.
+// 루트를 고르면: 코스 시트 「GPS파일」 칸에 적힌 탭(예: GPS_C01)의 GPS 점을 「초,위도,경도,속도km/h,고도」 줄 글자로 보냅니다.
+// (드라이브 권한을 새로 받지 않도록 GPS는 이 시트 안의 탭에 둡니다)
 function actionCourseGps_(user, courseId) {
   if (!findDevice_(user.email)) throw new Error('기기설정 시트에 등록되지 않은 계정입니다: ' + user.email);
   const c = readTable_(SHEET.COURSE).find(r => String(r['코스ID']) === String(courseId));
   if (!c) throw new Error('코스를 찾지 못했습니다: ' + courseId);
-  const id = driveId_(c['GPS파일']);
-  if (!id) throw new Error('이 코스에는 GPS파일이 없습니다.');
-  const bytes = DriveApp.getFileById(id).getBlob().getBytes();
-  const b0 = bytes[0] & 255, b1 = bytes[1] & 255;
-  const cs = b0 === 0xFF && b1 === 0xFE ? 'UTF-16LE' : b0 === 0xFE && b1 === 0xFF ? 'UTF-16BE' : 'UTF-8';
-  const text = Utilities.newBlob(bytes).getDataAsString(cs).replace(/^\uFEFF/, '');
+  const name = String(c['GPS파일'] || '').trim();
+  const sh = name && SpreadsheetApp.getActive().getSheetByName(name);
+  if (!sh) throw new Error('GPS 탭을 찾지 못했습니다: ' + (name || '(GPS파일 칸 비어 있음)'));
+  const text = sh.getDataRange().getValues()
+    .filter(r => typeof r[0] === 'number' && typeof r[1] === 'number')
+    .map(r => r.slice(0, 5).join(','))
+    .join('\n');
   return { text: text };
-}
-
-// 드라이브 주소나 파일 ID에서 ID만 꺼냅니다.
-function driveId_(v) {
-  const s = String(v || '').trim();
-  if (!s) return '';
-  const m = s.match(/\/d\/([\w-]{20,})/) || s.match(/[?&]id=([\w-]{20,})/) || s.match(/^([\w-]{20,})$/);
-  return m ? m[1] : '';
 }
 
 // 기기 계정 로그인 직후: 기기 정보, 학생 명단(키·몸무게 제외), 코스, 계산 설정을 보냅니다.
@@ -106,7 +100,7 @@ function actionInit_(user, config) {
       videoUrl: c['영상URL'] || '', gradeUrl: c['경사자료URL'] || '',
       world: String(c['맵'] || '').trim() || '기타',           // 맵(지역) 이름 — 같은 맵의 루트끼리 묶어 보여 줌
       videoFile: String(c['영상파일'] || '').trim(),           // 각 PC 영상 폴더 안의 파일 이름
-      hasGps: !!driveId_(c['GPS파일'])                         // 드라이브 주소는 화면에 보내지 않음
+      hasGps: !!String(c['GPS파일'] || '').trim()               // GPS 탭 이름 (자료는 루트를 고를 때 따로 보냄)
     }));
 
   return {
@@ -261,14 +255,6 @@ function round2_(n) { return Math.round((Number(n) || 0) * 100) / 100; }
 
 /* ───────── 배포 전 시험 ───────── */
 // 편집기에서 이 함수를 선택해 [실행]하면 시트 읽기가 잘 되는지 로그로 확인할 수 있습니다.
-// GPS파일을 처음 쓸 때 한 번 실행해서 드라이브 읽기 권한을 허용합니다.
-function 시험_GPS읽기() {
-  readTable_(SHEET.COURSE).filter(c => driveId_(c['GPS파일'])).forEach(c => {
-    const f = DriveApp.getFileById(driveId_(c['GPS파일']));
-    Logger.log(c['코스ID'] + ' ' + f.getName() + ' ' + f.getSize() + '바이트');
-  });
-}
-
 function 시험_시트읽기() {
   const config = readConfig_();
   Logger.log('설정: ' + JSON.stringify(config));
