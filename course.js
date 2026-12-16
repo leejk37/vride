@@ -8,6 +8,7 @@ const Course = (() => {
   const STEP = 5;                  // 5 m마다 다시 표본을 만듦
   const MAX_GRADE = 12;            // 경사는 ±12%까지만 (GPS 고도 튐 방지)
   const SIGMA = 30;                // 고도 다듬기 폭(m): 클수록 매끈하지만 짧은 언덕이 묻힘
+  const MIN_ELE_SPEED = 6;         // 이 속도(m/s, 약 22 km/h) 이상으로 달린 GPS 점의 고도만 씀 (자전거로 찍은 느린 영상이면 아래에서 낮춤)
   const SLOPE_WIN = 30;            // 경사는 앞뒤 30 m(합 60 m) 고도의 기울기로 계산
 
   function haversine(a, b) {
@@ -110,9 +111,20 @@ const Course = (() => {
         // 차가 멈춰 있을 때 생기는 GPS 흔들림은 거리로 치지 않음
         if (p.spd >= 1 || step > 5) d += step;
       }
-      pts.push({ d, t: p.t, lat: p.lat, lon: p.lon, ele: p.alt });
+      pts.push({ d, t: p.t, lat: p.lat, lon: p.lon, ele: p.alt, spd: p.spd });
     }
     if (d < 50) return null;
+    // 고도는 GPS에서 가장 많이 흔들리는 값: 천천히 가거나 멈춰 있을 때(출발·정지·회전) 몇 초 사이에 수십 m씩 튀어
+    // 짧은 거리에 큰 고도 차가 생기고 → 경사 ±12%(저항 벽)가 됨. 그래서 일정 속도 이상으로 달린 점의 고도만 믿고, 나머지는 그 사이를 이음
+    const okEle = (q) => q.ele != null && !Number.isNaN(q.ele);
+    const moving = pts.filter((q) => q.spd >= 1 && okEle(q));
+    let good = moving.filter((q) => q.spd >= MIN_ELE_SPEED);
+    if (good.length < moving.length * 0.5) good = moving.filter((q) => q.spd >= 3);   // 느리게 찍은 영상
+    if (good.length >= 10) {
+      const gd = [], ge = [];
+      for (const q of good) { if (gd.length && q.d <= gd[gd.length - 1]) continue; gd.push(q.d); ge.push(q.ele); }
+      for (const q of pts) q.ele = interp(gd, ge, q.d);
+    }
     return build(pts, { withTime: true });
   }
 

@@ -20,6 +20,47 @@ const BLE = (() => {
   let lastCrank = null;
   let onLog = () => {}, onChange = () => {};
 
+  // --- FTMS 제어 명령: 한 번에 하나씩 보내고 트레이너의 대답(0x80)을 기다림 ---
+  // 명령이 겹치면 크롬이 「이미 진행 중」 오류로 버려서, 경사 명령이 빠지고 트레이너가 앞 모드(ERG 등)에 머무는 일이 있었음
+  const CP_RESULT = { 1: '성공', 2: '지원하지 않는 명령', 3: '잘못된 값', 4: '실패', 5: '제어 권한 없음' };
+  let cpWaiter = null, cpBusy = false, pendingGrade = null, gradeFails = 0;
+  function onControlResponse(e) {
+    const dv = e.target.value;
+    if (dv.getUint8(0) !== 0x80 || !cpWaiter) return;
+    const w = cpWaiter; cpWaiter = null;
+    w({ op: dv.getUint8(1), result: dv.getUint8(2) });
+  }
+  async function cpSend(bytes) {
+    const ch = state.control;
+    if (!ch) throw new Error('제어 연결 없음');
+    const answer = new Promise((res) => {
+      cpWaiter = res;
+      setTimeout(() => { if (cpWaiter === res) { cpWaiter = null; res({ op: bytes[0], result: 0 }); } }, 2000);   // 0 = 대답 없음
+    });
+    await ch.writeValue(bytes instanceof ArrayBuffer ? bytes : new Uint8Array(bytes));
+    return answer;
+  }
+  function gradeBytes(gradePct) {
+    const dv = new DataView(new ArrayBuffer(7));
+    dv.setUint8(0, 0x11);
+    dv.setInt16(1, 0, true);                              // 바람 0
+    dv.setInt16(3, Math.round(gradePct * 100), true);     // 경사, 0.01% 단위
+    dv.setUint8(5, 40);                                   // 구름저항 0.004
+    dv.setUint8(6, 51);                                   // 공기저항 0.51 kg/m
+    return dv.buffer;
+  }
+  // 연결할 때: 제어 요청 → 초기화(앞 앱이 남긴 ERG 목표 파워를 지움) → 다시 제어 요청 → 시작 → 경사 0%(시뮬레이션 모드로 전환)
+  async function takeControl() {
+    let r = await cpSend([0x00]);
+    if (r.result === 5) throw new Error('다른 앱(Zwift·MyWhoosh·제조사 앱 등)이 트레이너를 잡고 있습니다. 그 앱을 완전히 끄고 다시 연결하세요.');
+    r = await cpSend([0x01]);
+    onLog(`트레이너 초기화(앞 모드 지우기): ${CP_RESULT[r.result] || '대답 없음'}`);
+    await cpSend([0x00]);                                 // 초기화하면 제어 권한이 풀리는 기기가 있어 다시 요청
+    await cpSend([0x07]);
+    r = await cpSend(gradeBytes(0));
+    if (r.result !== 1 && r.result !== 0) throw new Error('경사(시뮬레이션) 명령을 받지 않습니다: ' + (CP_RESULT[r.result] || r.result));
+  }
+
   const hex = (n) => '0x' + n.toString(16).padStart(4, '0');
   const shortUuid = (uuid) => parseInt(uuid.slice(4, 8), 16);
   const hrDeviceOn = () => state.hrDevice && state.hrDevice.gatt.connected;
@@ -107,13 +148,17 @@ const BLE = (() => {
         const feat = await (await svc.getCharacteristic(FTMS_FEATURE)).readValue();
         state.canSimulate = ((feat.getUint32(4, true) >> 13) & 1) === 1;
       } catch (e) { onLog('기능 정보를 읽지 못했습니다(무시해도 됨): ' + e.message); }
-      if (state.canSimulate && wantSimulation) {
+      // 기능 정보에 경사 지원이 안 적혀 있어도 한 번 시도 (적어 두지 않는 기기가 있고, 초기화만 돼도 남은 ERG가 풀림)
+      if (wantSimulation) {
+        if (!state.canSimulate) onLog('기능 정보에 경사 지원이 없지만 한 번 시도해 봅니다.');
         try {
           state.control = await svc.getCharacteristic(FTMS_CONTROL);
+          state.control.removeEventListener('characteristicvaluechanged', onControlResponse);
+          state.control.addEventListener('characteristicvaluechanged', onControlResponse);
           await state.control.startNotifications();
-          await state.control.writeValue(new Uint8Array([0x00]));   // 제어 요청
-          await state.control.writeValue(new Uint8Array([0x07]));   // 시작
-          onLog('경사 저항 조절 준비 완료');
+          cpBusy = false; pendingGrade = null; gradeFails = 0;
+          await takeControl();
+          onLog('경사 저항 조절 준비 완료 (시뮬레이션 모드)');
         } catch (e) { state.control = null; onLog('경사 저항 조절을 쓸 수 없습니다: ' + e.message, true); }
       }
     } else if (has(CPS_SERVICE)) {
@@ -177,15 +222,27 @@ const BLE = (() => {
   }
 
   // 경사(%)를 트레이너로 보냄 (FTMS 실내 자전거 시뮬레이션 0x11)
+  // 앞 명령이 끝나기 전에 새 경사가 오면 가장 최근 값 하나만 남겨 두었다가 이어서 보냄
   async function sendGrade(gradePct) {
     if (!state.control) return;
-    const dv = new DataView(new ArrayBuffer(7));
-    dv.setUint8(0, 0x11);
-    dv.setInt16(1, 0, true);                              // 바람 0
-    dv.setInt16(3, Math.round(gradePct * 100), true);     // 경사, 0.01% 단위
-    dv.setUint8(5, 40);                                   // 구름저항 0.004
-    dv.setUint8(6, 51);                                   // 공기저항 0.51 kg/m
-    try { await state.control.writeValue(dv.buffer); } catch (e) { /* 다음 전송 때 다시 보냄 */ }
+    pendingGrade = gradePct;
+    if (cpBusy) return;
+    cpBusy = true;
+    try {
+      while (pendingGrade != null && state.control) {
+        const g = pendingGrade; pendingGrade = null;
+        let r;
+        try { r = await cpSend(gradeBytes(g)); } catch (e) { r = { result: -1, msg: e.message }; }
+        if (r.result === 1 || r.result === 0) { gradeFails = 0; continue; }
+        gradeFails++;
+        if (r.result === 5) {   // 제어 권한을 잃음(다른 앱이 가져갔거나 트레이너가 풀어 버림) → 다시 잡기
+          onLog('트레이너 제어 권한을 잃어 다시 요청합니다.', true);
+          try { await takeControl(); onLog('제어 권한을 다시 잡았습니다.'); } catch (e) { onLog(e.message, true); }
+        } else if (gradeFails === 3) {
+          onLog('경사 명령이 계속 실패합니다: ' + (r.msg || CP_RESULT[r.result] || r.result), true);
+        }
+      }
+    } finally { cpBusy = false; }
   }
 
   return {
