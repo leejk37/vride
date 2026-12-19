@@ -1,0 +1,369 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>vride · 영상 변환</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="icons/icon-192.png">
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Noto+Sans+KR:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=4">
+<style>
+  :root{--card:rgba(10,18,32,.78);--line2:rgba(0,229,255,.22)}
+  *{box-sizing:border-box}
+  body{line-height:1.5}
+  main{max-width:960px;margin:0 auto}
+  .lead{color:var(--soft);margin:0 0 18px;font-size:14px}
+  .card{background:var(--card);border:1px solid var(--line2);border-radius:12px;padding:18px;margin-bottom:14px}
+  .card h2{font-size:14px;margin:0 0 12px}
+  #drop{border:2px dashed rgba(0,229,255,.4);text-align:center;padding:30px 16px}
+  #drop.over{border-color:var(--cyan);background:rgba(0,229,255,.08)}
+  button{font:inherit;font-weight:700;border:0;border-radius:8px;padding:10px 18px;cursor:pointer;background:var(--cyan);color:#05070D}
+  button.ghost{background:transparent;border:1px solid var(--cyan);color:var(--cyan)}
+  button.danger{background:transparent;border:1px solid var(--red);color:var(--red)}
+  button:disabled{opacity:.45;cursor:default}
+  .hint{color:var(--soft);font-size:13px;margin-top:8px}
+  .checks{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+  .checks li{display:flex;gap:10px;align-items:baseline}
+  .checks b{min-width:22px;text-align:center}
+  .ok{color:var(--lime)} .no{color:var(--red)} .wait{color:var(--soft)}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+  .stat{background:rgba(0,229,255,.06);border-radius:8px;padding:10px 12px}
+  .stat .k{font-size:12px;color:var(--soft)}
+  .stat .v{font-size:17px;font-weight:700;font-variant-numeric:tabular-nums;word-break:keep-all;overflow-wrap:anywhere}
+  .msg{border-radius:10px;padding:12px 14px;margin-bottom:10px;font-size:14px}
+  .msg.okm{background:rgba(182,255,59,.1);border:1px solid rgba(182,255,59,.5)}
+  .msg.warn{background:rgba(255,176,32,.1);border:1px solid rgba(255,176,32,.55)}
+  .msg.err{background:rgba(255,77,94,.12);border:1px solid rgba(255,77,94,.6)}
+  .bar{height:14px;background:rgba(255,255,255,.1);border-radius:7px;overflow:hidden;margin:6px 0 10px}
+  .bar div{height:100%;width:0;background:var(--cyan);transition:width .3s}
+  .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  .back{display:inline-block;margin-bottom:14px;color:var(--amber)}
+  .hidden{display:none}
+  ol{margin:6px 0 0;padding-left:20px}
+</style>
+</head>
+<body>
+<div class="grid-bg" aria-hidden="true"></div>
+<main>
+  <a class="back" href="admin.html">← 선생님 관리 화면으로</a>
+  <p class="eyebrow">VRIDE // CONVERT</p>
+  <h1>영상 변환 (H.264로 바꾸기)</h1>
+  <p class="lead">고프로 원본(HEVC)을 학교 PC에서 재생되는 H.264 영상으로 바꿉니다. 이 PC의 크롬이 직접 바꾸며 영상은 어디로도 보내지 않습니다. 앞뒤를 자르지 않으므로 「영상 GPS 뽑기」로 저장한 GPS와 시간이 그대로 맞습니다.</p>
+
+  <div class="card">
+    <h2>이 PC에서 변환할 수 있는지</h2>
+    <ul class="checks" id="checks">
+      <li id="ckSave"><b class="wait">…</b><span>바꾼 영상을 바로 파일로 저장하기</span></li>
+      <li id="ckEnc"><b class="wait">…</b><span>H.264 영상 만들기</span></li>
+      <li id="ckDec"><b class="wait">…</b><span>고프로 원본(HEVC) 읽기</span></li>
+    </ul>
+    <div class="hint" id="ckNote"></div>
+  </div>
+
+  <div class="card" id="drop">
+    <button id="pick">원본 MP4 고르기</button>
+    <input type="file" id="file" accept=".mp4,.MP4,video/mp4" hidden>
+    <div class="hint">고프로 원본 파일을 여기로 끌어다 놓아도 됩니다.</div>
+  </div>
+
+  <div id="out" class="hidden">
+    <div id="msgs"></div>
+    <div class="card">
+      <h2>원본 영상</h2>
+      <div class="grid" id="info"></div>
+    </div>
+    <div class="card">
+      <h2>변환</h2>
+      <div class="grid" id="plan"></div>
+      <div class="row" style="margin-top:14px">
+        <button id="go">변환 시작 (저장할 곳 고르기)</button>
+        <button id="stop" class="danger hidden">멈추기</button>
+      </div>
+      <div id="prog" class="hidden" style="margin-top:14px">
+        <div class="bar"><div id="barFill"></div></div>
+        <div class="grid" id="progStats"></div>
+      </div>
+      <div class="hint">변환하는 동안 이 탭을 닫거나 PC를 잠자기로 두지 마세요. 다른 탭에서 일해도 되지만, 이 탭을 화면에 띄워 두면 더 빠릅니다. 소리는 넣지 않습니다(주행 화면에서 쓰지 않음).</div>
+    </div>
+  </div>
+</main>
+
+<script src="lib/mp4-muxer/mp4-muxer.js"></script>
+<script>
+{
+/* ===================== MP4 구조 읽기 ===================== */
+const str4 = (dv, o) => String.fromCharCode(dv.getUint8(o), dv.getUint8(o + 1), dv.getUint8(o + 2), dv.getUint8(o + 3));
+const readDV = async (file, start, len) => new DataView(await file.slice(start, start + len).arrayBuffer());
+
+async function topBoxes(file){
+  const out = []; let off = 0;
+  while (off + 8 <= file.size){
+    const dv = await readDV(file, off, 16);
+    let size = dv.getUint32(0); const type = str4(dv, 4); let hdr = 8;
+    if (size === 1){ size = Number(dv.getBigUint64(8)); hdr = 16; } else if (size === 0) size = file.size - off;
+    if (size < 8) break;
+    out.push({type, start: off, size, hdr}); off += size;
+  }
+  return out;
+}
+function kids(dv, box, from){
+  const out = []; let o = from ?? box.body; const end = box.end;
+  while (o + 8 <= end){
+    let size = dv.getUint32(o); const type = str4(dv, o + 4); let hdr = 8;
+    if (size === 1){ size = Number(dv.getBigUint64(o + 8)); hdr = 16; } else if (size === 0) size = end - o;
+    if (size < 8 || o + size > end) break;
+    out.push({type, start: o, end: o + size, body: o + hdr}); o += size;
+  }
+  return out;
+}
+const kid = (dv, box, type) => box ? kids(dv, box).find(b => b.type === type) : undefined;
+const hex2 = n => n.toString(16).padStart(2, '0');
+
+// 코덱 이름 (크롬에 「이런 영상」이라고 알려 주는 글자) — hvcC/avcC 설정 상자에서 만든다
+function codecString(format, dv, cfg){
+  const b = i => dv.getUint8(cfg.body + i);
+  if (cfg.type === 'avcC') return format + '.' + hex2(b(1)) + hex2(b(2)) + hex2(b(3));
+  // hvcC: ISO 14496-15 부록 E 형식
+  const space = b(1) >> 6, tier = (b(1) >> 5) & 1, profile = b(1) & 31;
+  let compat = dv.getUint32(cfg.body + 2), rev = 0;
+  for (let i = 0; i < 32; i++){ rev = (rev << 1) | (compat & 1); compat >>>= 1; }
+  const cons = []; for (let i = 6; i < 12; i++) cons.push(b(i));
+  while (cons.length && cons[cons.length - 1] === 0) cons.pop();
+  return [format, ['', 'A', 'B', 'C'][space] + profile, (rev >>> 0).toString(16), (tier ? 'H' : 'L') + b(12)]
+    .concat(cons.map(c => c.toString(16).toUpperCase())).join('.');
+}
+
+async function readVideoTrack(file){
+  const moov = (await topBoxes(file)).find(b => b.type === 'moov');
+  if (!moov) throw new Error('MP4 구조(moov)를 찾지 못했습니다. 고프로 원본 MP4가 맞는지 확인해 주세요.');
+  const dv = await readDV(file, moov.start, moov.size);
+  const root = {body: moov.hdr, end: moov.size};
+  for (const trak of kids(dv, root).filter(b => b.type === 'trak')){
+    const mdia = kid(dv, trak, 'mdia'), hdlr = kid(dv, mdia, 'hdlr');
+    if (!hdlr || str4(dv, hdlr.body + 8) !== 'vide') continue;
+    const mdhd = kid(dv, mdia, 'mdhd'), stbl = kid(dv, kid(dv, mdia, 'minf'), 'stbl');
+    const v = dv.getUint8(mdhd.body);
+    const timescale = v === 1 ? dv.getUint32(mdhd.body + 20) : dv.getUint32(mdhd.body + 12);
+    const stsd = kid(dv, stbl, 'stsd');
+    const entry = {start: stsd.body + 8, end: stsd.body + 8 + dv.getUint32(stsd.body + 8)};
+    const format = str4(dv, entry.start + 4);
+    const width = dv.getUint16(entry.start + 32), height = dv.getUint16(entry.start + 34);
+    const cfg = kids(dv, entry, entry.start + 86).find(b => b.type === 'hvcC' || b.type === 'avcC');
+    if (!cfg) throw new Error('영상 설정 정보(hvcC/avcC)를 찾지 못했습니다. 형식: ' + format);
+    const description = new Uint8Array(dv.buffer.slice(cfg.body, cfg.end));
+    const codec = codecString(format, dv, cfg);
+
+    // 표본(장면 조각) 표
+    const stsz = kid(dv, stbl, 'stsz'), stsc = kid(dv, stbl, 'stsc'), stts = kid(dv, stbl, 'stts');
+    const stco = kid(dv, stbl, 'stco'), co64 = kid(dv, stbl, 'co64'), ctts = kid(dv, stbl, 'ctts'), stss = kid(dv, stbl, 'stss');
+    const fixed = dv.getUint32(stsz.body + 4), count = dv.getUint32(stsz.body + 8);
+    const size = new Uint32Array(count);
+    for (let i = 0; i < count; i++) size[i] = fixed || dv.getUint32(stsz.body + 12 + i * 4);
+    const chunks = [];
+    if (stco){ const n = dv.getUint32(stco.body + 4); for (let i = 0; i < n; i++) chunks.push(dv.getUint32(stco.body + 8 + i * 4)); }
+    else { const n = dv.getUint32(co64.body + 4); for (let i = 0; i < n; i++) chunks.push(Number(dv.getBigUint64(co64.body + 8 + i * 8))); }
+    const sc = []; { const n = dv.getUint32(stsc.body + 4); for (let i = 0; i < n; i++){ const p = stsc.body + 8 + i * 12; sc.push([dv.getUint32(p), dv.getUint32(p + 4)]); } }
+    const offset = new Float64Array(count); let s = 0;
+    for (let c = 0, e = 0; c < chunks.length && s < count; c++){
+      while (e + 1 < sc.length && sc[e + 1][0] <= c + 1) e++;
+      let o = chunks[c];
+      for (let k = 0; k < sc[e][1] && s < count; k++, s++){ offset[s] = o; o += size[s]; }
+    }
+    const dts = new Float64Array(count), dur = new Float64Array(count);
+    { let t = 0, i = 0; const n = dv.getUint32(stts.body + 4);
+      for (let j = 0; j < n; j++){ const c = dv.getUint32(stts.body + 8 + j * 8), d = dv.getUint32(stts.body + 12 + j * 8); for (let k = 0; k < c && i < count; k++, i++){ dts[i] = t; dur[i] = d; t += d; } } }
+    const cto = new Float64Array(count);
+    if (ctts){ let i = 0; const n = dv.getUint32(ctts.body + 4);
+      for (let j = 0; j < n; j++){ const c = dv.getUint32(ctts.body + 8 + j * 8), d = dv.getInt32(ctts.body + 12 + j * 8); for (let k = 0; k < c && i < count; k++, i++) cto[i] = d; } }
+    const key = new Uint8Array(count);
+    if (stss){ const n = dv.getUint32(stss.body + 4); for (let j = 0; j < n; j++){ const k = dv.getUint32(stss.body + 8 + j * 4) - 1; if (k < count) key[k] = 1; } }
+    else key.fill(1);
+    let minPts = Infinity; for (let i = 0; i < count; i++) minPts = Math.min(minPts, dts[i] + cto[i]);
+    const total = dts[count - 1] + dur[count - 1];
+    return {format, codec, description, width, height, timescale, count, size, offset, dts, dur, cto, key, minPts,
+            duration: total / timescale, fps: count / (total / timescale)};
+  }
+  throw new Error('영상 트랙을 찾지 못했습니다.');
+}
+
+/* ===================== 변환 설정 ===================== */
+function outputPlan(t){
+  let W = t.width, H = t.height;
+  const k = Math.min(1, 1920 / Math.max(W, H), 1080 / Math.min(W, H));   // 1080p보다 크면 1080p로 줄임
+  W = Math.round(W * k / 2) * 2; H = Math.round(H * k / 2) * 2;
+  const fps = Math.round(t.fps * 100) / 100;
+  const bitrate = Math.max(6e6, Math.min(40e6, Math.round(W * H * fps * 0.12)));   // 1080p 60fps ≈ 15 Mbps
+  return {W, H, fps, gop: Math.max(1, Math.round(fps)), bitrate, scale: k < 1};
+}
+async function pickEncoder(p){
+  for (const codec of ['avc1.64002A', 'avc1.640033', 'avc1.4D402A', 'avc1.640028']){
+    const config = {codec, width: p.W, height: p.H, bitrate: p.bitrate, framerate: p.fps, bitrateMode: 'variable', avc: {format: 'avc'}};
+    try { const r = await VideoEncoder.isConfigSupported(config); if (r.supported) return config; } catch (e) {}
+  }
+  return null;
+}
+const decConfig = t => ({codec: t.codec, description: t.description, codedWidth: t.width, codedHeight: t.height});
+
+/* ===================== 변환 ===================== */
+// target: Mp4Muxer의 저장 대상. onProgress({fed, done, total, sec})
+async function convert(file, t, p, encConfig, target, onProgress, signal){
+  let failed = null;
+  const muxer = new Mp4Muxer.Muxer({target, video: {codec: 'avc', width: p.W, height: p.H}, fastStart: false, firstTimestampBehavior: 'offset'});
+  let done = 0;
+  const encoder = new VideoEncoder({output: (chunk, meta) => muxer.addVideoChunk(chunk, meta), error: e => failed = failed || e});
+  encoder.configure(encConfig);
+  const canvas = p.scale ? new OffscreenCanvas(p.W, p.H) : null, g = canvas && canvas.getContext('2d');
+  let outIndex = 0;
+  const decoder = new VideoDecoder({
+    output: frame => {
+      let f = frame;
+      if (canvas){ g.drawImage(frame, 0, 0, p.W, p.H); f = new VideoFrame(canvas, {timestamp: frame.timestamp, duration: frame.duration}); frame.close(); }
+      encoder.encode(f, {keyFrame: outIndex % p.gop === 0});   // 1초마다 기준 장면
+      f.close(); outIndex++; done++;
+    },
+    error: e => failed = failed || e,
+  });
+  decoder.configure({...decConfig(t), hardwareAcceleration: 'no-preference'});
+  const us = x => Math.round(x * 1e6 / t.timescale);
+  const waitRoom = async () => {
+    while (!failed && !signal.stopped && (decoder.decodeQueueSize > 12 || encoder.encodeQueueSize > 12))
+      await new Promise(r => setTimeout(r, 4));
+  };
+  // 붙어 있는 표본 여러 개를 한 번에 읽음 (최대 8 MB)
+  let bufStart = 0, bufEnd = 0, buf = null;
+  const sampleBytes = async i => {
+    const o = t.offset[i], n = t.size[i];
+    if (!buf || o < bufStart || o + n > bufEnd){
+      let end = o + n, j = i + 1;
+      while (j < t.count && t.offset[j] === end && end - o < 8e6){ end += t.size[j]; j++; }
+      buf = new Uint8Array(await file.slice(o, end).arrayBuffer()); bufStart = o; bufEnd = end;
+    }
+    return buf.subarray(o - bufStart, o - bufStart + n);
+  };
+  let first = 0; while (first < t.count && !t.key[first]) first++;   // 첫 기준 장면부터
+  const total = t.count - first;
+  for (let i = first; i < t.count; i++){
+    if (failed) throw failed;
+    if (signal.stopped) break;
+    await waitRoom();
+    const data = await sampleBytes(i);
+    decoder.decode(new EncodedVideoChunk({type: t.key[i] ? 'key' : 'delta', timestamp: us(t.dts[i] + t.cto[i] - t.minPts), duration: us(t.dur[i]), data}));
+    if ((i & 15) === 0) onProgress({fed: i - first, done, total});
+  }
+  if (signal.stopped){ try { decoder.close(); encoder.close(); } catch (e) {} return {stopped: true}; }
+  await decoder.flush(); await encoder.flush();
+  if (failed) throw failed;
+  decoder.close(); encoder.close();
+  muxer.finalize();
+  onProgress({fed: total, done, total});
+  return {frames: done};
+}
+
+/* ===================== 화면 ===================== */
+const $ = id => document.getElementById(id);
+const fmtTime = s => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return (h ? h + '시간 ' : '') + (h || m ? m + '분 ' : '') + x + '초'; };
+const fmtSize = b => b > 1e9 ? (b / 1e9).toFixed(2) + ' GB' : (b / 1e6).toFixed(1) + ' MB';
+const stats = (el, rows) => el.innerHTML = rows.map(([k, v]) => `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('');
+const setCheck = (id, ok, text) => { const li = $(id); li.firstElementChild.className = ok ? 'ok' : 'no'; li.firstElementChild.textContent = ok ? '✓' : '✕'; if (text) li.lastElementChild.textContent = text; };
+const esc = s => String(s).replace(/[<&>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+
+let picked = null, running = null;
+
+async function selfCheck(){
+  const hasSave = 'showSaveFilePicker' in window;
+  setCheck('ckSave', hasSave, hasSave ? '바꾼 영상을 바로 파일로 저장하기' : '바꾼 영상을 바로 파일로 저장하기 — 이 브라우저는 안 됨 (윈도우 PC의 크롬이나 엣지에서 열어 주세요)');
+  let enc = false, dec = false;
+  if ('VideoEncoder' in window){
+    enc = !!(await pickEncoder({W: 1920, H: 1080, fps: 60, bitrate: 15e6}));
+    try { dec = (await VideoDecoder.isConfigSupported({codec: 'hvc1.1.6.L123.B0', codedWidth: 1920, codedHeight: 1080})).supported; } catch (e) {}
+  }
+  setCheck('ckEnc', enc);
+  setCheck('ckDec', dec);
+  $('ckNote').textContent = (hasSave && enc && dec) ? '이 PC에서 변환할 수 있습니다. 원본을 고르면 그 영상으로 한 번 더 확인합니다.'
+    : !dec ? '이 PC의 크롬은 고프로 원본(HEVC)을 읽지 못합니다. 원본을 크롬 탭에 끌어다 놓았을 때 그림이 나오는 PC에서 열어 주세요.'
+    : '이 PC에서는 변환할 수 없습니다. 윈도우 PC의 크롬(또는 엣지)으로 열어 주세요.';
+}
+
+async function choose(file){
+  $('out').classList.remove('hidden'); $('msgs').innerHTML = ''; $('prog').classList.add('hidden');
+  picked = null; $('go').disabled = true;
+  try {
+    const t = await readVideoTrack(file), p = outputPlan(t);
+    stats($('info'), [['파일', esc(file.name)], ['크기', fmtSize(file.size)], ['형식', esc(t.format === 'hvc1' || t.format === 'hev1' ? 'HEVC (' + t.format + ')' : 'H.264 (' + t.format + ')')],
+      ['크기(화소)', t.width + '×' + t.height], ['초당 장면', t.fps.toFixed(2)], ['길이', fmtTime(t.duration)]]);
+    const encConfig = await pickEncoder(p);
+    let decOk = false; try { decOk = (await VideoDecoder.isConfigSupported(decConfig(t))).supported; } catch (e) {}
+    stats($('plan'), [['만들 영상', 'H.264 · ' + p.W + '×' + p.H + (p.scale ? ' (줄임)' : '')], ['초당 장면', p.fps], ['기준 장면', '1초마다'], ['화질(비트레이트)', (p.bitrate / 1e6).toFixed(0) + ' Mbps'],
+      ['예상 크기', '약 ' + fmtSize(p.bitrate / 8 * t.duration)], ['저장 이름', esc(file.name.replace(/\.[^.]+$/, '') + '_h264.mp4')]]);
+    const m = [];
+    if (!decOk) m.push(`<div class="msg err">이 PC의 크롬은 이 영상(${esc(t.codec)})을 읽지 못합니다. 원본이 재생되는 PC에서 열어 주세요.</div>`);
+    if (!encConfig) m.push('<div class="msg err">이 PC에서는 H.264 영상을 만들 수 없습니다.</div>');
+    if (!('showSaveFilePicker' in window)) m.push('<div class="msg err">이 브라우저는 큰 파일을 바로 저장할 수 없습니다. 윈도우 PC의 크롬이나 엣지에서 열어 주세요.</div>');
+    if (!/^(hvc1|hev1)$/.test(t.format)) m.push('<div class="msg warn">이 영상은 이미 H.264입니다. 바꾸지 않고 그대로 써도 됩니다. (기준 장면 간격을 1초로 맞추고 싶을 때만 변환하세요)</div>');
+    if (decOk && encConfig && 'showSaveFilePicker' in window) m.push('<div class="msg okm">이 영상을 변환할 수 있습니다. 「변환 시작」을 누르고 저장할 곳(예: USB나 C:\\vride)을 고르세요.</div>');
+    $('msgs').innerHTML = m.join('');
+    if (decOk && encConfig && 'showSaveFilePicker' in window){ picked = {file, t, p, encConfig}; $('go').disabled = false; }
+  } catch (e){
+    $('msgs').innerHTML = `<div class="msg err">${esc(e.message || e)}</div>`;
+  }
+}
+
+async function start(){
+  if (!picked || running) return;
+  const {file, t, p, encConfig} = picked;
+  let handle;
+  try {
+    handle = await window.showSaveFilePicker({suggestedName: file.name.replace(/\.[^.]+$/, '') + '_h264.mp4', types: [{description: 'MP4 영상', accept: {'video/mp4': ['.mp4']}}]});
+  } catch (e){ return; }   // 저장 창에서 취소
+  const stream = await handle.createWritable();
+  const signal = {stopped: false};
+  running = signal;
+  let wake = null; try { wake = await navigator.wakeLock.request('screen'); } catch (e) {}
+  $('go').disabled = true; $('stop').classList.remove('hidden'); $('prog').classList.remove('hidden');
+  $('msgs').innerHTML = '<div class="msg warn">변환 중입니다. 이 탭을 닫지 마세요.</div>';
+  const t0 = performance.now();
+  const onProgress = ({done, total}) => {
+    const sec = (performance.now() - t0) / 1000, f = total ? done / total : 0;
+    $('barFill').style.width = (f * 100).toFixed(1) + '%';
+    const speed = sec > 0 ? (done / p.fps) / sec : 0;
+    stats($('progStats'), [['진행', (f * 100).toFixed(1) + '%'], ['바꾼 길이', fmtTime(done / p.fps) + ' / ' + fmtTime(t.duration)],
+      ['걸린 시간', fmtTime(sec)], ['남은 시간(예상)', speed > 0 ? fmtTime((total - done) / p.fps / speed) : '-'], ['빠르기', speed ? '재생 속도의 ' + speed.toFixed(1) + '배' : '-']]);
+  };
+  try {
+    const r = await convert(file, t, p, encConfig, new Mp4Muxer.FileSystemWritableFileStreamTarget(stream), onProgress, signal);
+    if (r.stopped){
+      await stream.abort?.();
+      $('msgs').innerHTML = '<div class="msg warn">변환을 멈췄습니다. 만들다 만 파일은 쓰지 말고 지워 주세요.</div>';
+    } else {
+      await stream.close();
+      $('msgs').innerHTML = `<div class="msg okm"><b>변환을 마쳤습니다.</b> 「${esc(handle.name)}」 (${fmtTime((performance.now() - t0) / 1000)} 걸림)<ol>
+        <li>이 파일을 USB로 각 PC의 <b>C:\\vride</b> 폴더에 복사합니다. 파일 이름은 바꾸지 마세요.</li>
+        <li>코스 시트 「영상파일」 칸에 이 이름을 적습니다. (Claude에게 맡겨도 됩니다)</li>
+        <li>관리 화면에서 그 루트를 골라 영상과 미니맵 위치가 맞는지 시뮬레이션으로 확인합니다.</li></ol></div>`;
+    }
+  } catch (e){
+    try { await stream.abort?.(); } catch (x) {}
+    $('msgs').innerHTML = `<div class="msg err">변환 중 문제가 생겼습니다: ${esc(e.message || e)}<br>만들다 만 파일은 지워 주세요. 다른 프로그램을 닫고 다시 해 보세요.</div>`;
+  } finally {
+    running = null; if (wake) wake.release().catch(() => {});
+    $('go').disabled = false; $('stop').classList.add('hidden');
+  }
+}
+
+$('pick').onclick = () => $('file').click();
+$('file').onchange = e => { const f = e.target.files[0]; if (f && !running) choose(f); e.target.value = ''; };
+const drop = $('drop');
+drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('over'); });
+drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('over'); const f = e.dataTransfer.files[0]; if (f && !running) choose(f); });
+$('go').onclick = start;
+$('stop').onclick = () => { if (running && confirm('변환을 멈출까요? 지금까지 만든 파일은 쓸 수 없습니다.')) running.stopped = true; };
+addEventListener('beforeunload', e => { if (running){ e.preventDefault(); e.returnValue = ''; } });
+selfCheck();
+
+window.__vconv = {readVideoTrack, outputPlan, pickEncoder, convert};   // 시험용
+}
+</script>
+</body>
+</html>
