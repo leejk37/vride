@@ -8,6 +8,9 @@
 // ▼ Google Cloud에서 만든 OAuth 클라이언트 ID (vride의 config.js CLIENT_ID와 같은 값)
 const CLIENT_ID = '371854448038-fk0i4cgmh711dt5373c6d914d76dq6sb.apps.googleusercontent.com';
 
+// ▼ 관리자(선생님) 계정: 관리 화면(admin.html)에서만 로그인됩니다. 기기 계정이 아니므로 라이딩 기록은 저장하지 않습니다.
+const ADMIN_EMAILS = ['leejk37@cpe.es.kr'];
+
 const SHEET = {
   STUDENT: '학생정보',
   DEVICE: '기기설정',
@@ -26,6 +29,7 @@ function doPost(e) {
     const req = JSON.parse(e.postData.contents);
     const config = readConfig_();
     const user = verifyToken_(req.idToken, config);   // 로그인 확인 (실패하면 오류)
+    user.admin = req.admin === true;                     // 관리 화면에서 보낸 요청인지
 
     switch (req.action) {
       case 'init':          res = actionInit_(user, config); break;
@@ -67,7 +71,7 @@ function verifyToken_(idToken, config) {
 // 루트를 고르면: 코스 시트 「GPS파일」 칸에 적힌 탭(예: GPS_C01)의 GPS 점을 「초,위도,경도,속도km/h,고도」 줄 글자로 보냅니다.
 // (드라이브 권한을 새로 받지 않도록 GPS는 이 시트 안의 탭에 둡니다)
 function actionCourseGps_(user, courseId) {
-  if (!findDevice_(user.email)) throw new Error('기기설정 시트에 등록되지 않은 계정입니다: ' + user.email);
+  if (!accountOf_(user)) throw new Error(notRegistered_(user));
   const c = readTable_(SHEET.COURSE).find(r => String(r['코스ID']) === String(courseId));
   if (!c) throw new Error('코스를 찾지 못했습니다: ' + courseId);
   const name = String(c['GPS파일'] || '').trim();
@@ -82,8 +86,8 @@ function actionCourseGps_(user, courseId) {
 
 // 기기 계정 로그인 직후: 기기 정보, 학생 명단(키·몸무게 제외), 코스, 계산 설정을 보냅니다.
 function actionInit_(user, config) {
-  const device = findDevice_(user.email);
-  if (!device) throw new Error('기기설정 시트에 등록되지 않은 계정입니다: ' + user.email);
+  const device = accountOf_(user);
+  if (!device) throw new Error(notRegistered_(user));
 
   const students = readTable_(SHEET.STUDENT)
     .filter(s => s['사용(Y/N)'] === 'Y' && s['이메일'])
@@ -120,7 +124,7 @@ function actionInit_(user, config) {
 
 // 학생을 고른 순간, 그 학생 한 명의 키·몸무게만 보냅니다.
 function actionSelectStudent_(user, email) {
-  if (!findDevice_(user.email)) throw new Error('등록되지 않은 기기 계정입니다.');
+  if (!accountOf_(user)) throw new Error(notRegistered_(user));
   const s = readTable_(SHEET.STUDENT)
     .find(r => String(r['이메일']).toLowerCase() === String(email).toLowerCase() && r['사용(Y/N)'] === 'Y');
   if (!s) throw new Error('학생 정보를 찾을 수 없습니다.');
@@ -132,7 +136,10 @@ function actionSelectStudent_(user, email) {
 // 라이딩 기록 저장 (보정 파워와 평균속도는 시트의 수식이 계산합니다)
 function actionSaveRide_(user, ride) {
   const device = findDevice_(user.email);
-  if (!device) throw new Error('등록되지 않은 기기 계정입니다.');
+  if (!device) {
+    if (accountOf_(user)) return { skipped: true };   // 관리자 계정의 시험 주행은 저장하지 않음
+    throw new Error('등록되지 않은 기기 계정입니다.');
+  }
   const s = readTable_(SHEET.STUDENT)
     .find(r => String(r['이메일']).toLowerCase() === String(ride.email).toLowerCase());
   if (!s) throw new Error('학생 정보를 찾을 수 없습니다.');
@@ -248,6 +255,21 @@ function findDevice_(email) {
     factor: Number(d['파워보정계수']) || 1,
     gradeControl: d['경사저항조절(Y/N)'] === 'Y'
   };
+}
+
+// 기기 계정이면 그 기기 정보, 관리 화면에서 관리자 계정으로 들어왔으면 관리자용 정보, 둘 다 아니면 null
+function accountOf_(user) {
+  const d = findDevice_(user.email);
+  if (d) return d;
+  if (user.admin && ADMIN_EMAILS.indexOf(user.email) !== -1) {
+    return { account: user.email, no: '관리', type: '관리자', model: '', factor: 1, gradeControl: true, admin: true };
+  }
+  return null;
+}
+function notRegistered_(user) {
+  return user.admin
+    ? '기기 계정이나 관리자 계정이 아닙니다: ' + user.email
+    : '기기설정 시트에 등록되지 않은 계정입니다: ' + user.email;
 }
 
 function round1_(n) { return Math.round((Number(n) || 0) * 10) / 10; }

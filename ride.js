@@ -53,7 +53,7 @@ window.addEventListener('load', () => {
   if (TEST_MODE) setSim(true);
 
   google.accounts.id.initialize({
-    client_id: CONFIG.CLIENT_ID, callback: onCredential, auto_select: true, hd: CONFIG.DOMAIN,
+    client_id: CONFIG.CLIENT_ID, callback: onCredential, auto_select: !ADMIN, hd: CONFIG.DOMAIN,   // 관리 화면은 계정을 직접 고르게 함
   });
   google.accounts.id.renderButton($('gsiButton'), { size: 'large', theme: 'filled_black', text: 'signin_with', locale: 'ko' });
   google.accounts.id.prompt();
@@ -82,7 +82,7 @@ async function api(action, data = {}, retried = false) {
   const r = await fetch(CONFIG.GAS_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },   // CORS 사전 요청 없이 보냄
-    body: JSON.stringify({ action, idToken, ...data }),
+    body: JSON.stringify({ action, idToken, admin: ADMIN, ...data }),   // admin: 관리 화면이면 관리자 계정도 받아 줌
   });
   const res = await r.json();
   if (!res.ok) {
@@ -97,9 +97,14 @@ async function init() {
   try {
     const res = await api('init');
     Object.assign(S, { device: res.device, students: res.students, courses: res.courses, physics: res.physics, quizzes: res.quizzes === undefined ? null : res.quizzes });
-    $('deviceInfo').textContent =
-      `${S.device.no}번 ${S.device.type}${S.device.model ? ' · ' + S.device.model : ''}` + (ADMIN ? ` · 파워 보정 ×${S.device.factor}` : '');
-    log(`기기 계정 로그인: ${S.device.account} (${S.device.no}번)`);
+    if (S.device.admin) {
+      $('deviceInfo').textContent = `관리자 계정 · ${S.device.account} · 주행 기록은 저장하지 않음`;
+      log(`관리자 계정 로그인: ${S.device.account}`);
+    } else {
+      $('deviceInfo').textContent =
+        `${S.device.no}번 ${S.device.type}${S.device.model ? ' · ' + S.device.model : ''}` + (ADMIN ? ` · 파워 보정 ×${S.device.factor}` : '');
+      log(`기기 계정 로그인: ${S.device.account} (${S.device.no}번)`);
+    }
     await loadFolder();
     fillCourses(); fillGrades(); fillMaps();
     show('scrSetup');
@@ -808,6 +813,11 @@ async function finishRide(finished) {
   ].map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('');
   show('scrResult');
 
+  if (S.device.admin && !S.sim) {
+    $('saveMsg').textContent = '관리자 계정으로 탄 시험 주행이라 기록을 저장하지 않았어요.';
+    log('관리자 계정 주행이라 저장하지 않음');
+    return;
+  }
   if (S.sim) {
     $('resTitle').textContent += ' (시뮬레이션)';
     $('saveMsg').textContent = '시뮬레이션 주행이라 기록을 저장하지 않았어요.';
@@ -846,6 +856,7 @@ function setPending(list) {
 }
 function queuePending(ride) { const l = getPending(); l.push(ride); setPending(l); }
 async function retryPending() {
+  if (S.device && S.device.admin) return;   // 보관된 기록은 그 PC의 기기 계정으로만 다시 보냄
   const list = getPending(), left = [];
   for (const ride of list) {
     try { await api('saveRide', { ride }); log('보관했던 기록 저장: ' + ride.rideId); }

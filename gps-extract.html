@@ -1,0 +1,449 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>vride · 영상 GPS 뽑기</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="icons/icon-192.png">
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Noto+Sans+KR:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=4">
+<style>
+  :root{--card:rgba(10,18,32,.78);--sub:#7E96AB;--blue:#00A8C6;--green:#B6FF3B;--line2:rgba(0,229,255,.22)}
+  *{box-sizing:border-box}
+  body{line-height:1.5}
+  main{max-width:960px;margin:0 auto}
+  h1{font-size:22px;margin:0 0 4px}
+  .lead{color:var(--soft);margin:0 0 18px;font-size:14px}
+  .card{background:var(--card);border:1px solid var(--line2);border-radius:12px;padding:18px;margin-bottom:14px}
+  .card h2{font-size:14px;margin:0 0 12px}
+  #drop{border:2px dashed rgba(0,229,255,.4);text-align:center;padding:30px 16px}
+  #drop.over{border-color:var(--cyan);background:rgba(0,229,255,.08)}
+  button,.btn{font:inherit;font-weight:700;border:0;border-radius:8px;padding:10px 18px;cursor:pointer;background:var(--cyan);color:#05070D}
+  button.ghost{background:transparent;border:1px solid var(--cyan);color:var(--cyan)}
+  button:disabled{opacity:.45;cursor:default}
+  .hint{color:var(--soft);font-size:13px;margin-top:8px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+  .stat{background:rgba(0,229,255,.06);border-radius:8px;padding:10px 12px}
+  .stat .k{font-size:12px;color:var(--soft)}
+  .stat .v{font-size:17px;font-weight:700;font-variant-numeric:tabular-nums;word-break:break-all}
+  .msg{border-radius:10px;padding:12px 14px;margin-bottom:10px;font-size:14px}
+  .msg.ok{background:rgba(182,255,59,.1);border:1px solid rgba(182,255,59,.5)}
+  .msg.warn{background:rgba(255,176,32,.1);border:1px solid rgba(255,176,32,.55)}
+  .msg.err{background:rgba(255,77,94,.12);border:1px solid rgba(255,77,94,.6)}
+  .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  label.chk{display:flex;gap:6px;align-items:center;font-size:14px;margin-bottom:12px}
+  canvas{width:100%;background:rgba(0,0,0,.35);border:1px solid var(--line2);border-radius:8px;display:block}
+  table{width:100%;border-collapse:collapse;font-size:12.5px;font-variant-numeric:tabular-nums}
+  th,td{border-bottom:1px solid var(--line2);padding:5px 6px;text-align:right}
+  th{background:#0b1626;position:sticky;top:0}
+  .tablewrap{max-height:260px;overflow:auto;border:1px solid var(--line2);border-radius:8px}
+  .bad td{color:#4f6070}
+  #progress{height:6px;background:rgba(255,255,255,.1);border-radius:3px;overflow:hidden;margin-top:12px;display:none}
+  #progress div{height:100%;width:0;background:var(--cyan);transition:width .15s}
+  .hidden{display:none}
+  .back{display:inline-block;margin-bottom:14px;color:var(--amber)}
+</style>
+</head>
+<body>
+<div class="grid-bg" aria-hidden="true"></div>
+<main>
+  <a class="back" href="admin.html">← 선생님 관리 화면으로</a>
+  <p class="eyebrow">VRIDE // GPS</p>
+  <h1>영상 GPS 뽑기</h1>
+  <p class="lead">고프로 원본 영상(MP4)에 들어 있는 위치·높이·속도를 꺼내 CSV로 저장합니다. 영상은 이 컴퓨터 안에서만 읽고 어디로도 보내지 않습니다. 학교 PC처럼 영상이 재생되지 않는 컴퓨터에서도 됩니다.</p>
+
+  <div class="card" id="drop">
+    <button id="pick">MP4 파일 선택하기</button>
+    <input type="file" id="file" accept=".mp4,.MP4,video/mp4" hidden>
+    <div class="hint">고프로 원본 파일을 여기로 끌어다 놓아도 됩니다. H.264로 바꾼 영상에는 위치 정보가 없으니 꼭 <b>원본</b>을 넣어 주세요.</div>
+    <div id="progress"><div></div></div>
+  </div>
+
+  <div id="out" class="hidden">
+    <div id="msgs"></div>
+
+    <div class="card">
+      <h2>요약</h2>
+      <div class="grid" id="summary"></div>
+    </div>
+
+    <div class="card">
+      <h2>파일로 저장</h2>
+      <label class="chk"><input type="checkbox" id="onlyGood" checked> 위치를 제대로 잡은 지점만 저장 (권장)</label>
+      <div class="row">
+        <button id="dlCsv">CSV 저장 (vride 앱·구글 시트용)</button>
+        <button id="dlJson" class="ghost">JSON 저장</button>
+      </div>
+      <div class="hint">CSV는 vride 앱이 읽는 순서(영상 초, 위도, 경도, 속도 km/h, 고도)로 저장됩니다. <b>video_s</b>는 "원본 영상 몇 초 지점인가", <b>dist_m</b>은 "출발 후 몇 m 왔는가"입니다. 저장한 CSV를 Claude에게 주면 「가상라이딩 데이터」 시트의 GPS 탭으로 만들어 코스에 등록합니다. 원본을 H.264로 바꾼 영상과 시간이 그대로 맞습니다.</div>
+    </div>
+
+    <div class="card">
+      <h2>이동 경로</h2>
+      <canvas id="route" width="860" height="380"></canvas>
+      <div class="hint">연두 점 = 출발, 빨간 점 = 도착</div>
+    </div>
+
+    <div class="card">
+      <h2>높이와 속도 (영상 시간 기준)</h2>
+      <canvas id="profile" width="860" height="260"></canvas>
+      <div class="hint">하늘색 선 = 높이(m), 주황 선 = 속도(km/h), 옅은 띠 = 위치를 못 잡은 구간. 속도가 0 근처로 오래 머문 곳은 신호 대기처럼 멈춘 구간이니 잘라낼 후보입니다.</div>
+    </div>
+
+    <div class="card">
+      <h2>지점 목록 <span id="tableNote" class="hint"></span></h2>
+      <div class="tablewrap"><table id="tbl"></table></div>
+    </div>
+  </div>
+</main>
+
+<script>
+/* ===================== MP4 읽기 ===================== */
+function str4(dv, o){ return String.fromCharCode(dv.getUint8(o),dv.getUint8(o+1),dv.getUint8(o+2),dv.getUint8(o+3)); }
+
+async function readDV(file, start, len){
+  const buf = await file.slice(start, start + len).arrayBuffer();
+  return new DataView(buf);
+}
+
+async function topBoxes(file){
+  const out = []; let off = 0;
+  while (off + 8 <= file.size){
+    const dv = await readDV(file, off, 16);
+    let size = dv.getUint32(0); const type = str4(dv, 4); let hdr = 8;
+    if (size === 1){ size = Number(dv.getBigUint64(8)); hdr = 16; }
+    else if (size === 0){ size = file.size - off; }
+    if (size < 8) break;
+    out.push({type, start: off, size, hdr});
+    off += size;
+  }
+  return out;
+}
+
+function kids(dv, box){
+  const out = []; let o = box.body; const end = box.end;
+  while (o + 8 <= end){
+    let size = dv.getUint32(o); const type = str4(dv, o + 4); let hdr = 8;
+    if (size === 1){ size = Number(dv.getBigUint64(o + 8)); hdr = 16; }
+    else if (size === 0){ size = end - o; }
+    if (size < 8 || o + size > end) break;
+    out.push({type, start: o, end: o + size, body: o + hdr});
+    o += size;
+  }
+  return out;
+}
+function kid(dv, box, type){ return box ? kids(dv, box).find(b => b.type === type) : undefined; }
+
+function parseTrak(dv, trak){
+  const mdia = kid(dv, trak, 'mdia');
+  const hdlr = kid(dv, mdia, 'hdlr');
+  const mdhd = kid(dv, mdia, 'mdhd');
+  const stbl = kid(dv, kid(dv, mdia, 'minf'), 'stbl');
+  if (!hdlr || !mdhd || !stbl) return null;
+  const handler = str4(dv, hdlr.body + 8);
+  const ver = dv.getUint8(mdhd.body);
+  const timescale = ver === 1 ? dv.getUint32(mdhd.body + 20) : dv.getUint32(mdhd.body + 12);
+  const duration = ver === 1 ? Number(dv.getBigUint64(mdhd.body + 24)) : dv.getUint32(mdhd.body + 16);
+  const stsd = kid(dv, stbl, 'stsd');
+  const format = stsd ? str4(dv, stsd.body + 12) : '';
+  return {handler, timescale, duration, format, stbl};
+}
+
+function sampleTable(dv, stbl){
+  const stsz = kid(dv, stbl, 'stsz'), stsc = kid(dv, stbl, 'stsc'), stts = kid(dv, stbl, 'stts');
+  const stco = kid(dv, stbl, 'stco'), co64 = kid(dv, stbl, 'co64');
+  // 크기
+  const fixed = dv.getUint32(stsz.body + 4), count = dv.getUint32(stsz.body + 8);
+  const sizes = [];
+  for (let i = 0; i < count; i++) sizes.push(fixed || dv.getUint32(stsz.body + 12 + i * 4));
+  // 덩어리 위치
+  const chunks = [];
+  if (stco){ const n = dv.getUint32(stco.body + 4); for (let i = 0; i < n; i++) chunks.push(dv.getUint32(stco.body + 8 + i * 4)); }
+  else { const n = dv.getUint32(co64.body + 4); for (let i = 0; i < n; i++) chunks.push(Number(dv.getBigUint64(co64.body + 8 + i * 8))); }
+  // 덩어리별 샘플 수
+  const sc = []; const n = dv.getUint32(stsc.body + 4);
+  for (let i = 0; i < n; i++){ const b = stsc.body + 8 + i * 12; sc.push({first: dv.getUint32(b), per: dv.getUint32(b + 4)}); }
+  const offsets = []; let s = 0;
+  for (let ci = 0; ci < chunks.length && s < count; ci++){
+    let per = 1; for (const e of sc) if (e.first <= ci + 1) per = e.per;
+    let off = chunks[ci];
+    for (let k = 0; k < per && s < count; k++){ offsets.push(off); off += sizes[s]; s++; }
+  }
+  // 시간
+  const times = [], durs = []; let t = 0;
+  const m = dv.getUint32(stts.body + 4);
+  for (let i = 0; i < m; i++){
+    const b = stts.body + 8 + i * 8; const c = dv.getUint32(b), d = dv.getUint32(b + 4);
+    for (let k = 0; k < c; k++){ times.push(t); durs.push(d); t += d; }
+  }
+  return {sizes, offsets, times, durs};
+}
+
+/* ===================== GPMF 읽기 ===================== */
+const TSIZE = {b:1,B:1,c:1,s:2,S:2,l:4,L:4,f:4,d:8,j:8,J:8,q:4,Q:8};
+function readNum(dv, o, t){
+  switch (t){
+    case 'b': return dv.getInt8(o);   case 'B': return dv.getUint8(o);
+    case 's': return dv.getInt16(o);  case 'S': return dv.getUint16(o);
+    case 'l': return dv.getInt32(o);  case 'L': return dv.getUint32(o);
+    case 'f': return dv.getFloat32(o); case 'd': return dv.getFloat64(o);
+    case 'j': return Number(dv.getBigInt64(o)); case 'J': return Number(dv.getBigUint64(o));
+    case 'q': return dv.getUint32(o) / 65536; case 'Q': return Number(dv.getBigUint64(o)) / 4294967296;
+    default: return NaN;
+  }
+}
+
+function klvList(dv, start, end){
+  const out = []; let o = start;
+  while (o + 8 <= end){
+    const key = str4(dv, o);
+    const type = String.fromCharCode(dv.getUint8(o + 4));
+    const ss = dv.getUint8(o + 5), rep = dv.getUint16(o + 6);
+    const len = ss * rep, data = o + 8;
+    if (key === '\0\0\0\0') break;
+    if (data + len > end) break;
+    out.push({key, type, ss, rep, data, end: data + len});
+    o = data + Math.ceil(len / 4) * 4;
+  }
+  return out;
+}
+function klvString(dv, k){ let s = ''; for (let i = k.data; i < k.end; i++){ const c = dv.getUint8(i); if (c) s += String.fromCharCode(c); } return s; }
+function klvNums(dv, k){
+  const sz = TSIZE[k.type]; if (!sz) return [];
+  const n = (k.ss * k.rep) / sz; const out = [];
+  for (let i = 0; i < n; i++) out.push(readNum(dv, k.data + i * sz, k.type));
+  return out;
+}
+
+// GPMF 한 덩어리 → 위치 점들(아직 영상 시간 없음)
+function gpmfPayload(dv, info){
+  const pts = [];
+  for (const devc of klvList(dv, 0, dv.byteLength)){
+    if (devc.key !== 'DEVC') continue;
+    for (const item of klvList(dv, devc.data, devc.end)){
+      if (item.key === 'DVNM' && !info.device) info.device = klvString(dv, item);
+      if (item.key !== 'STRM') continue;
+      let scal = [1], type = null, gpsf = null, gpsp = null;
+      for (const k of klvList(dv, item.data, item.end)){
+        if (k.key === 'SCAL') scal = klvNums(dv, k);
+        else if (k.key === 'TYPE') type = klvString(dv, k);
+        else if (k.key === 'GPSF') gpsf = klvNums(dv, k)[0];
+        else if (k.key === 'GPSP') gpsp = klvNums(dv, k)[0] / 100;
+        else if (k.key === 'GPS9'){
+          info.stream = 'GPS9';
+          const fmt = (type || 'lllllllSS').split('');
+          for (let r = 0; r < k.rep; r++){
+            let o = k.data + r * k.ss; const v = [];
+            fmt.forEach((t, j) => { const raw = readNum(dv, o, t); const sc = scal.length > 1 ? scal[j] : scal[0]; v.push(raw / (sc || 1)); o += TSIZE[t] || 0; });
+            const [lat, lon, alt, s2d, s3d, days, secs, dop, fix] = v;
+            const utc = (isFinite(days) && days > 0) ? new Date(Date.UTC(2000, 0, 1) + days * 864e5 + secs * 1e3) : null;
+            pts.push({lat, lon, alt, spd: s2d * 3.6, dop, fix, utc});
+          }
+        }
+        else if (k.key === 'GPS5'){
+          info.stream = info.stream || 'GPS5';
+          for (let r = 0; r < k.rep; r++){
+            const v = []; for (let j = 0; j < 5; j++){ const sc = scal.length > 1 ? scal[j] : scal[0]; v.push(dv.getInt32(k.data + r * k.ss + j * 4) / (sc || 1)); }
+            pts.push({lat: v[0], lon: v[1], alt: v[2], spd: v[3] * 3.6, dop: gpsp, fix: gpsf, utc: null, _g5: true});
+          }
+        }
+      }
+      // GPS5는 GPSF/GPSP가 뒤에 나올 수 있어 다시 채움
+      for (const p of pts) if (p._g5){ if (p.fix == null) p.fix = gpsf; if (p.dop == null) p.dop = gpsp; delete p._g5; }
+    }
+  }
+  return pts;
+}
+
+function haversine(a, b){
+  const R = 6371008.8, r = Math.PI / 180;
+  const dLat = (b.lat - a.lat) * r, dLon = (b.lon - a.lon) * r;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
+async function extract(file, onProgress){
+  const info = {fileName: file.name, fileSize: file.size};
+  const tops = await topBoxes(file);
+  const moov = tops.find(b => b.type === 'moov');
+  if (!moov) throw new Error('MP4 구조(moov)를 찾지 못했습니다. 고프로 원본 MP4가 맞는지 확인해 주세요.');
+  const dv = await readDV(file, moov.start, moov.size);
+  const root = {body: moov.hdr, end: moov.size};
+  let meta = null;
+  for (const trak of kids(dv, root).filter(b => b.type === 'trak')){
+    const t = parseTrak(dv, trak); if (!t) continue;
+    if (t.handler === 'vide' && !info.videoCodec){ info.videoCodec = t.format; info.duration = t.duration / t.timescale; }
+    if (t.format === 'gpmd') meta = t;
+  }
+  if (!meta) throw new Error('이 영상에는 위치 정보 기록(gpmd)이 없습니다. H.264로 바꾼 영상이 아니라 고프로 원본을 넣어 주세요.');
+  const st = sampleTable(dv, meta.stbl);
+  const points = [];
+  for (let i = 0; i < st.offsets.length; i++){
+    const pdv = await readDV(file, st.offsets[i], st.sizes[i]);
+    const pts = gpmfPayload(pdv, info);
+    const t0 = st.times[i] / meta.timescale, d = st.durs[i] / meta.timescale;
+    pts.forEach((p, j) => { p.t = t0 + d * j / pts.length; points.push(p); });
+    if (onProgress && i % 5 === 0) onProgress((i + 1) / st.offsets.length);
+  }
+  if (!info.duration) info.duration = meta.duration / meta.timescale;
+  // 위치를 제대로 잡았는지 판정
+  for (const p of points){
+    p.good = isFinite(p.lat) && isFinite(p.lon) && !(p.lat === 0 && p.lon === 0)
+      && (p.fix == null || p.fix >= 2) && (p.dop == null || p.dop < 5);
+  }
+  // 누적 거리 (좋은 점끼리만)
+  let dist = 0, prev = null;
+  for (const p of points){
+    if (p.good){ if (prev) dist += haversine(prev, p); prev = p; p.dist = dist; }
+    else p.dist = null;
+  }
+  return {info, points};
+}
+
+/* ===================== 화면 ===================== */
+const $ = id => document.getElementById(id);
+let result = null;
+
+function fmtTime(s){ if (s == null || !isFinite(s)) return '-'; const m = Math.floor(s / 60); return m + '분 ' + (s - m * 60).toFixed(1).padStart(4, '0') + '초'; }
+function fmtSize(b){ return b > 1e9 ? (b / 1e9).toFixed(2) + ' GB' : (b / 1e6).toFixed(1) + ' MB'; }
+
+async function handle(file){
+  $('out').classList.add('hidden');
+  const bar = $('progress'); bar.style.display = 'block'; bar.firstElementChild.style.width = '3%';
+  try {
+    result = await extract(file, f => bar.firstElementChild.style.width = Math.round(f * 100) + '%');
+    bar.firstElementChild.style.width = '100%';
+    render();
+  } catch (e){
+    $('out').classList.remove('hidden');
+    $('msgs').innerHTML = `<div class="msg err">${e.message}</div>`;
+    $('summary').innerHTML = '';
+  } finally { setTimeout(() => bar.style.display = 'none', 400); }
+}
+
+function render(){
+  const {info, points} = result;
+  const good = points.filter(p => p.good);
+  const firstGood = good[0], lastGood = good[good.length - 1];
+  const alts = good.map(p => p.alt);
+  let climb = 0; for (let i = 1; i < good.length; i++){ const d = good[i].alt - good[i - 1].alt; if (d > 0) climb += d; }
+  const stopped = good.filter(p => p.spd < 2).length / Math.max(1, good.length);
+
+  const msgs = [];
+  if (!good.length) msgs.push('<div class="msg err">위치를 제대로 잡은 지점이 하나도 없습니다. 하늘이 트인 곳에서 고프로 GPS가 잡힌 뒤 촬영을 시작해야 합니다.</div>');
+  else msgs.push(`<div class="msg ok">위치 정보 <b>${points.length.toLocaleString()}개</b> 중 <b>${good.length.toLocaleString()}개</b>를 제대로 읽었습니다. 아래 버튼으로 저장하세요.</div>`);
+  if (firstGood && firstGood.t > 1) msgs.push(`<div class="msg warn">영상 처음 <b>${fmtTime(firstGood.t)}</b> 동안은 아직 위치를 잡지 못했습니다(위도·경도 0). 이 구간은 영상에서 잘라내는 것이 좋습니다. 다음 촬영 때는 고프로 화면의 GPS 표시가 켜진 뒤 녹화를 시작해 주세요.</div>`);
+  if (/hvc1|hev1/i.test(info.videoCodec || '')) msgs.push('<div class="msg warn">이 영상은 <b>HEVC(H.265)</b> 형식입니다. 학교 PC에서 재생하려면 H.264로 바꿔야 합니다. 바꾼 영상과 지금 저장하는 위치 파일은 시간이 그대로 맞으니, 영상을 바꾸기 전에 위치 파일을 먼저 저장해 두세요.</div>');
+  $('msgs').innerHTML = msgs.join('');
+
+  const stats = [
+    ['파일', info.fileName], ['크기', fmtSize(info.fileSize)], ['카메라', info.device || '-'],
+    ['영상 길이', fmtTime(info.duration)], ['영상 형식', info.videoCodec || '-'], ['위치 기록 종류', info.stream || '-'],
+    ['위치 잡힌 구간', firstGood ? fmtTime(firstGood.t) + ' ~ ' + fmtTime(lastGood.t) : '-'],
+    ['이동 거리', lastGood ? (lastGood.dist / 1000).toFixed(2) + ' km' : '-'],
+    ['높이', alts.length ? Math.min(...alts).toFixed(0) + ' ~ ' + Math.max(...alts).toFixed(0) + ' m' : '-'],
+    ['오르막 합계', good.length ? climb.toFixed(0) + ' m (다듬기 전)' : '-'],
+    ['멈춘 비율', good.length ? Math.round(stopped * 100) + '%' : '-'],
+  ];
+  $('summary').innerHTML = stats.map(([k, v]) => `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('');
+
+  drawRoute(points); drawProfile(points); drawTable(points);
+  $('out').classList.remove('hidden');
+  ['dlCsv', 'dlJson'].forEach(id => $(id).disabled = !good.length);
+}
+
+function drawRoute(points){
+  const c = $('route'), g = c.getContext('2d'); g.clearRect(0, 0, c.width, c.height);
+  const good = points.filter(p => p.good); if (good.length < 2) return;
+  const lat0 = good.reduce((a, p) => a + p.lat, 0) / good.length, k = Math.cos(lat0 * Math.PI / 180);
+  const xs = good.map(p => p.lon * k), ys = good.map(p => p.lat);
+  const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+  const pad = 24, sc = Math.min((c.width - pad * 2) / (maxX - minX || 1e-9), (c.height - pad * 2) / (maxY - minY || 1e-9));
+  const ox = (c.width - (maxX - minX) * sc) / 2, oy = (c.height - (maxY - minY) * sc) / 2;
+  const X = p => ox + (p.lon * k - minX) * sc, Y = p => c.height - (oy + (p.lat - minY) * sc);
+  g.lineWidth = 3; g.lineJoin = 'round'; g.strokeStyle = '#00E5FF'; g.beginPath();
+  good.forEach((p, i) => i ? g.lineTo(X(p), Y(p)) : g.moveTo(X(p), Y(p))); g.stroke();
+  const dot = (p, col) => { g.fillStyle = col; g.beginPath(); g.arc(X(p), Y(p), 7, 0, 7); g.fill(); g.strokeStyle = '#05070D'; g.lineWidth = 2; g.stroke(); };
+  dot(good[0], '#B6FF3B'); dot(good[good.length - 1], '#FF4D5E');
+}
+
+function drawProfile(points){
+  const c = $('profile'), g = c.getContext('2d'); g.clearRect(0, 0, c.width, c.height);
+  const good = points.filter(p => p.good); if (good.length < 2) return;
+  const T = result.info.duration || points[points.length - 1].t;
+  const L = 44, R = 44, Tp = 14, B = 26, W = c.width - L - R, H = c.height - Tp - B;
+  const X = t => L + t / T * W;
+  // 위치 못 잡은 구간
+  g.fillStyle = 'rgba(255,255,255,.07)';
+  let runStart = null;
+  points.forEach((p, i) => { if (!p.good && runStart == null) runStart = p.t; if ((p.good || i === points.length - 1) && runStart != null){ g.fillRect(X(runStart), Tp, X(p.t) - X(runStart), H); runStart = null; } });
+  const line = (vals, min, max, col) => { g.strokeStyle = col; g.lineWidth = 2; g.beginPath(); good.forEach((p, i) => { const y = Tp + H - (vals(p) - min) / ((max - min) || 1) * H; i ? g.lineTo(X(p.t), y) : g.moveTo(X(p.t), y); }); g.stroke(); };
+  const aMin = Math.min(...good.map(p => p.alt)), aMax = Math.max(...good.map(p => p.alt));
+  const sMax = Math.max(10, ...good.map(p => p.spd));
+  line(p => p.spd, 0, sMax, '#FFB020'); line(p => p.alt, aMin, aMax, '#00E5FF');
+  g.fillStyle = '#7E96AB'; g.font = '12px sans-serif';
+  g.textAlign = 'right'; g.fillText(aMax.toFixed(0) + 'm', L - 6, Tp + 10); g.fillText(aMin.toFixed(0) + 'm', L - 6, Tp + H);
+  g.textAlign = 'left'; g.fillText(sMax.toFixed(0) + 'km/h', c.width - R + 4, Tp + 10); g.fillText('0', c.width - R + 4, Tp + H);
+  g.textAlign = 'center';
+  const step = T > 600 ? 120 : T > 180 ? 60 : 30;
+  for (let t = 0; t <= T; t += step) g.fillText(Math.floor(t / 60) + ':' + String(Math.round(t % 60)).padStart(2, '0'), X(t), c.height - 8);
+}
+
+function drawTable(points){
+  const step = Math.max(1, Math.round(points.length / 400));
+  $('tableNote').textContent = step > 1 ? `(화면에는 ${step}개마다 하나씩 표시, 저장 파일에는 전부 들어갑니다)` : '';
+  const rows = ['<tr><th>영상 시간(초)</th><th>위도</th><th>경도</th><th>높이(m)</th><th>속도(km/h)</th><th>누적거리(m)</th><th>정확도</th></tr>'];
+  for (let i = 0; i < points.length; i += step){
+    const p = points[i];
+    rows.push(`<tr class="${p.good ? '' : 'bad'}"><td>${p.t.toFixed(2)}</td><td>${p.lat.toFixed(6)}</td><td>${p.lon.toFixed(6)}</td><td>${p.alt.toFixed(1)}</td><td>${p.spd.toFixed(1)}</td><td>${p.dist == null ? '-' : p.dist.toFixed(1)}</td><td>${p.good ? '좋음' : '못 잡음'}</td></tr>`);
+  }
+  $('tbl').innerHTML = rows.join('');
+}
+
+function pick(){ const all = result.points; return $('onlyGood').checked ? all.filter(p => p.good) : all; }
+function baseName(){ return result.info.fileName.replace(/\.[^.]+$/, ''); }
+let dlApi;   // claude.ai 페이지에서는 저장 기능을 빌려 씀, 다른 곳(예: GitHub)에서는 보통 내려받기
+try { dlApi = window.claude?.use ? window.claude.use('downloads').catch(() => null) : Promise.resolve(null); } catch (e){ dlApi = Promise.resolve(null); }
+async function save(text, name, mime){
+  const api = await dlApi;
+  if (api){
+    try { await api.save({filename: name, data: new Blob([text], {type: mime})}); }
+    catch (e){ if (e && e.code !== 'declined') $('msgs').insertAdjacentHTML('afterbegin', '<div class="msg warn">저장하지 못했습니다(' + String(e.code || e.message || e).replace(/[<&>]/g, '') + '). 잠시 뒤 다시 눌러 주세요.</div>'); }
+    return;
+  }
+  const url = URL.createObjectURL(new Blob([text], {type: mime}));
+  const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+function toCSV(pts){
+  // 앞 다섯 칸은 vride 앱이 읽는 순서(초, 위도, 경도, 속도km/h, 고도)와 같게 둠
+  const head = 'video_s,lat,lon,speed_kmh,alt_m,dist_m,utc,fix,dop,good';
+  return '\uFEFF' + [head].concat(pts.map(p => [p.t.toFixed(3), p.lat.toFixed(7), p.lon.toFixed(7), p.spd.toFixed(2), p.alt.toFixed(2), p.dist == null ? '' : p.dist.toFixed(2), p.utc ? p.utc.toISOString() : '', p.fix ?? '', p.dop == null ? '' : p.dop.toFixed(2), p.good ? 1 : 0].join(','))).join('\r\n');
+}
+function toJSON(pts){
+  const i = result.info;
+  return JSON.stringify({
+    source: {file: i.fileName, camera: i.device || null, videoCodec: i.videoCodec || null, duration_s: +(+i.duration).toFixed(3), gpsStream: i.stream || null, extractedAt: new Date().toISOString()},
+    fields: ['video_s', 'lat', 'lon', 'speed_kmh', 'alt_m', 'dist_m'],
+    points: pts.map(p => [+p.t.toFixed(3), +p.lat.toFixed(7), +p.lon.toFixed(7), +p.spd.toFixed(2), +p.alt.toFixed(2), p.dist == null ? null : +p.dist.toFixed(2)])
+  });
+}
+function toGPX(pts){
+  const esc = s => s.replace(/[<&>]/g, c => ({'<': '&lt;', '&': '&amp;', '>': '&gt;'}[c]));
+  const trk = pts.filter(p => p.good).map(p => `<trkpt lat="${p.lat.toFixed(7)}" lon="${p.lon.toFixed(7)}"><ele>${p.alt.toFixed(1)}</ele>${p.utc ? `<time>${p.utc.toISOString()}</time>` : ''}</trkpt>`).join('\n');
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="GoPro GPS Extractor" xmlns="http://www.topografix.com/GPX/1/1">\n<trk><name>${esc(baseName())}</name><trkseg>\n${trk}\n</trkseg></trk>\n</gpx>\n`;
+}
+
+if (typeof document !== 'undefined' && document.getElementById('pick')){
+  $('pick').onclick = () => $('file').click();
+  $('file').onchange = e => { const f = e.target.files[0]; if (f) handle(f); e.target.value = ''; };
+  const drop = $('drop');
+  drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('over'); });
+  drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+  drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('over'); const f = e.dataTransfer.files[0]; if (f) handle(f); });
+  $('dlCsv').onclick = () => save(toCSV(pick()), baseName() + '_gps.csv', 'text/csv;charset=utf-8');
+  $('dlJson').onclick = () => save(toJSON(pick()), baseName() + '_gps.json', 'application/json');
+}
+</script>
+</body>
+</html>
