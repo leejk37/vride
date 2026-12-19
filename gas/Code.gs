@@ -98,13 +98,14 @@ function actionInit_(user, config) {
     .sort((a, b) => a.grade - b.grade || a.cls - b.cls || a.num - b.num);
 
   const courses = readTable_(SHEET.COURSE)
-    .filter(c => c['사용(Y/N)'] === 'Y' && c['코스ID'])
+    .filter(c => (c['사용(Y/N)'] === 'Y' || c['사용(Y/N)'] === 'T') && c['코스ID'])   // T = 시험 중: 선생님 관리 화면에만 보임
     .map(c => ({
       id: c['코스ID'], name: c['코스명'], distance: Number(c['거리(m)']) || 0,
       videoUrl: c['영상URL'] || '', gradeUrl: c['경사자료URL'] || '',
       world: String(c['맵'] || '').trim() || '기타',           // 맵(지역) 이름 — 같은 맵의 루트끼리 묶어 보여 줌
       videoFile: String(c['영상파일'] || '').trim(),           // 각 PC 영상 폴더 안의 파일 이름
-      hasGps: !!String(c['GPS파일'] || '').trim()               // GPS 탭 이름 (자료는 루트를 고를 때 따로 보냄)
+      hasGps: !!String(c['GPS파일'] || '').trim(),              // GPS 탭 이름 (자료는 루트를 고를 때 따로 보냄)
+      testing: c['사용(Y/N)'] === 'T'
     }));
 
   return {

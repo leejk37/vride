@@ -96,7 +96,7 @@ async function init() {
   $('loginMsg').textContent = '기기 정보를 불러오는 중…';
   try {
     const res = await api('init');
-    Object.assign(S, { device: res.device, students: res.students, courses: res.courses, physics: res.physics, quizzes: res.quizzes === undefined ? null : res.quizzes });
+    Object.assign(S, { device: res.device, students: res.students, courses: (res.courses || []).filter((c) => ADMIN || !c.testing), physics: res.physics, quizzes: res.quizzes === undefined ? null : res.quizzes });
     if (S.device.admin) {
       $('deviceInfo').textContent = `관리자 계정 · ${S.device.account} · 주행 기록은 저장하지 않음`;
       log(`관리자 계정 로그인: ${S.device.account}`);
@@ -260,7 +260,7 @@ async function renderRoutes() {
       return `<div class="route${on}" role="button" tabindex="0" data-id="${esc(c.id)}"><b>${esc(c.name)}</b>` +
         `<span class="soft">${c.distance ? fmtDist(c.distance) : ''}</span><span>${st}</span></div>`;
     }
-    return `<div class="route${on}" role="button" tabindex="0" data-id="${esc(c.id)}"><b>${esc(c.name)}</b>` +
+    return `<div class="route${on}" role="button" tabindex="0" data-id="${esc(c.id)}"><b>${esc(c.name)}${c.testing ? ' <span class="bad">· 시험 중(학생에게 안 보임)</span>' : ''}</b>` +
       `<span class="soft">${c.distance ? fmtDist(c.distance) : ''}</span><span>${v} · ${g}</span>${put}</div>`;
   }).join('') || '<p class="soft">이 맵에는 루트가 없습니다.</p>';
 }
