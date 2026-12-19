@@ -707,8 +707,14 @@ function tick() {
   const gr = gradeAt(R.distance);
   const th = Math.atan(gr / 100);
   const resist = m * 9.81 * (P.crr * Math.cos(th) + Math.sin(th)) + 0.5 * P.rho * cda * R.v * R.v;
-  R.v = Math.max(0, R.v + (power / Math.max(R.v, 1) - resist) / m * dt);
-  if (power === 0 && R.v < 0.3 && gr >= 0) R.v = 0;
+  // 반응 빠르게: 가속·감속에 쓰는 무게를 줄여(관성 줄이기) 파워를 바꾸면 속도가 금방 따라옴.
+  // 같은 파워에서 유지되는 속도(체중당 파워 반영)는 그대로. 페달을 멈추면 평지·오르막에서는 몇 초 안에 섬
+  const inertia = P.inertia > 0 ? P.inertia : 0.35;        // 1 = 실제 관성, 작을수록 빨리 반응 (설정 탭 inertia로 바꿀 수 있음)
+  const coastBrake = P.coastBrake >= 0 ? P.coastBrake : 1.0; // 페달을 멈췄을 때 더하는 감속(m/s²)
+  let acc = (power / Math.max(R.v, 1) - resist) / (m * inertia);
+  if (power < 5 && gr > -2) acc -= coastBrake;              // 내리막(-2%보다 가파름)은 그냥 굴러 내려가게
+  R.v = Math.max(0, R.v + acc * dt);
+  if (power < 5 && R.v < 0.3 && gr >= 0) R.v = 0;
 
   const before = R.distance;
   R.distance = Math.min(R.length, R.distance + R.v * dt);

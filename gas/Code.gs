@@ -118,7 +118,9 @@ function actionInit_(user, config) {
       crr: Number(config['구름저항계수']) || 0.005,
       rho: Number(config['공기밀도(kg/m³)']) || 1.2,
       baseHeight: Number(config['기준키(cm)']) || 150,
-      baseCdA: Number(config['기준공기저항면적(m²)']) || 0.3
+      baseCdA: Number(config['기준공기저항면적(m²)']) || 0.3,
+      inertia: Number(config['반응관성(0~1)']) || 0,                 // 비어 있으면 앱 기본값 0.35 (작을수록 파워를 바꾸면 속도가 빨리 따라옴)
+      coastBrake: config['멈춤감속(m/s²)'] === undefined || config['멈춤감속(m/s²)'] === '' ? -1 : Number(config['멈춤감속(m/s²)'])   // 비어 있으면 앱 기본값 1.0
     }
   };
 }
